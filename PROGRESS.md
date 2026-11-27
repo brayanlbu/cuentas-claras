@@ -13,11 +13,12 @@ Resume here after any interruption. Times are Caracas (UTC-4).
   - Upgrade authority (dev wallet): `E6zFBYhF6HYS8PYaY9C4Q2fcrZLsvdYhtokzsBw1aPpN`
 
 ## Phase 1 — Program (Fri 20:30–01:00)
-- [ ] Accounts: Community, Unit, BudgetCategory, Expense, Proposal, VoteRecord
-- [ ] Instructions 1–10 (see CLAUDE.md §6)
-- [ ] Tests passing
-- [ ] Redeployed to devnet
-- [ ] `scripts/seed.ts` runs
+- [x] Accounts: Community, Unit, BudgetCategory, Expense, Proposal, VoteRecord
+- [x] Instructions 1–10 (see CLAUDE.md §6)
+- [x] Tests passing (21) — see "Running tests" below
+- [x] Redeployed to devnet (381 KB) + IDL upgraded
+- [x] `scripts/seed.ts` runs on localnet (idempotent)
+- [ ] Seed run on devnet (waiting for Brayan's Phantom address for Apto 3B)
 
 ## Phase 2 — Frontend core (Sat 07:00–10:00)
 - [ ] Program ID matches in Anchor.toml, lib.rs, frontend config
@@ -45,3 +46,20 @@ Resume here after any interruption. Times are Caracas (UTC-4).
   fails), and platform-tools v1.57 was installed by hand into `~/.cache/solana/v1.57/`.
 - Node fetch needs `NODE_USE_ENV_PROXY=1` (e.g. for `anchor idl init/upgrade`).
 - `solana airdrop` is rate-limited here; use https://faucet.solana.com.
+
+## Running tests (this container)
+`anchor test` can't start its own validator here (no IPv6 → port check fails), so:
+```
+solana-test-validator --reset --quiet --ledger /tmp/ledger \
+  --upgradeable-program HEv5VLoD82FP3GDVFaK8cfVMCSA6KNBbCTa1VBSxQ4ym target/deploy/cuentas_claras.so keys/dev-wallet.json &
+solana -u localhost airdrop 100 -k keys/dev-wallet.json
+anchor test --provider.cluster localnet --skip-local-validator --skip-deploy
+```
+On a normal machine: `anchor test --provider.cluster localnet --validator legacy`.
+
+## Design notes
+- `Community.monthly_budget` = running sum of category caps (updated in `set_budget_category`),
+  so `pay_fee` needs no remaining accounts. Fee base = (monthly_budget + petty_cash_cap) × aliquot.
+- Vaults are token accounts at PDAs `["operating"|"reserve", community]`, authority = community PDA.
+- Double vote → `AlreadyVoted` (vote record uses init_if_needed + check).
+- Seed deposits an initial $1,200 reserve fund directly into the reserve vault.
