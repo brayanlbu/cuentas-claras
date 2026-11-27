@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="780" viewBox="0 0 600 780" font-family="Helvetica, Arial, sans-serif" fill="#0f172a">
+<rect width="600" height="780" fill="#ffffff"/><rect width="600" height="10" fill="#0f766e"/>
+<text x="48" y="80" font-size="26" font-weight="700">Ascensores Maracaibo</text>
+<text x="48" y="106" font-size="14" fill="#64748b">RIF J-30987654-2 · Maracaibo, Zulia</text>
+<text x="552" y="80" font-size="22" font-weight="700" text-anchor="end" fill="#0f766e">FACTURA</text>
+<text x="552" y="106" font-size="14" text-anchor="end" fill="#64748b">N° 00-002210</text>
+<rect x="48" y="140" width="504" height="96" rx="10" fill="#f1f5f9"/>
+<text x="68" y="172" font-size="13" fill="#64748b">CLIENTE</text>
+<text x="68" y="196" font-size="17" font-weight="700">Condominio Residencias Los Samanes</text>
+<text x="68" y="220" font-size="13" fill="#64748b">Noviembre 2026 · Pago en USDC (devnet) vía Cuentas Claras</text>
+<text x="48" y="290" font-size="13" fill="#64748b">DESCRIPCIÓN</text><text x="552" y="290" font-size="13" fill="#64748b" text-anchor="end">MONTO</text>
+<line x1="48" y1="302" x2="552" y2="302" stroke="#0f172a"/>
+<text x="48" y="330" font-size="15">Mantenimiento preventivo mensual</text><text x="552" y="330" font-size="15" text-anchor="end">$150.00</text><line x1="48" y1="344" x2="552" y2="344" stroke="#e2e8f0"/>
+<text x="380" y="400" font-size="18" font-weight="700">TOTAL</text><text x="552" y="400" font-size="22" font-weight="700" text-anchor="end">$150.00</text>
+<text x="300" y="720" font-size="12" fill="#94a3b8" text-anchor="middle">Documento de ejemplo para la demo de Cuentas Claras (hackathon)</text>
+</svg>
