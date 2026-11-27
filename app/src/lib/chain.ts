@@ -1,0 +1,435 @@
+/**
+ * On-chain implementation of the data layer (used when NEXT_PUBLIC_USE_MOCK=false).
+ * Reads all state from the `cuentas_claras` program accounts; writes send
+ * transactions signed by the connected wallet. Same signatures as data.ts.
+ */
+import { AnchorProvider, BN, Program } from "@anchor-lang/core";
+import type { AnchorWallet } from "@solana/wallet-adapter-react";
+import { Connection, PublicKey, type TransactionInstruction } from "@solana/web3.js";
+import {
+  TOKEN_PROGRAM_ID,
+  createAssociatedTokenAccountIdempotentInstruction,
+  getAssociatedTokenAddressSync,
+} from "@solana/spl-token";
+import idl from "../idl/cuentas_claras.json";
+import type { CuentasClaras } from "../idl/cuentas_claras";
+import { COMMUNITY_ADDRESS, RPC_URL } from "./config";
+import type {
+  Address,
+  BudgetCategory,
+  Community,
+  CommunitySnapshot,
+  Expense,
+  ExpenseKind,
+  Proposal,
+  ProposalSource,
+  TxResult,
+  Unit,
+} from "./types";
+
+export interface ChainContext {
+  wallet: AnchorWallet | undefined;
+  connection: Connection;
+}
+
+// ---------------------------------------------------------------------------
+// Program / PDA helpers
+// ---------------------------------------------------------------------------
+
+/** Read-only wallet so the public Recibo page works without connecting Phantom. */
+const READONLY_WALLET = {
+  publicKey: PublicKey.default,
+  signTransaction: async () => {
+    throw new Error("WalletNotConnected");
+  },
+  signAllTransactions: async () => {
+    throw new Error("WalletNotConnected");
+  },
+} as unknown as AnchorWallet;
+
+let readConnection: Connection | null = null;
+function programFor(wallet?: AnchorWallet, connection?: Connection): Program<CuentasClaras> {
+  readConnection ??= new Connection(RPC_URL, "confirmed");
+  const provider = new AnchorProvider(connection ?? readConnection, wallet ?? READONLY_WALLET, {
+    commitment: "confirmed",
+  });
+  return new Program<CuentasClaras>(idl as CuentasClaras, provider);
+}
+
+function communityKey(): PublicKey {
+  if (!COMMUNITY_ADDRESS) throw new Error("NEXT_PUBLIC_COMMUNITY_ADDRESS is not set");
+  return new PublicKey(COMMUNITY_ADDRESS);
+}
+
+const pda = (seeds: (Buffer | Uint8Array)[]) =>
+  PublicKey.findProgramAddressSync(seeds, new PublicKey(idl.address))[0];
+const le = (n: number, bytes: number) => new BN(n).toArrayLike(Buffer, "le", bytes);
+
+const expensePda = (community: PublicKey, index: number) =>
+  pda([Buffer.from("expense"), community.toBuffer(), le(index, 8)]);
+const proposalPda = (community: PublicKey, index: number) =>
+  pda([Buffer.from("proposal"), community.toBuffer(), le(index, 4)]);
+const unitPda = (community: PublicKey, label: string) =>
+  pda([Buffer.from("unit"), community.toBuffer(), Buffer.from(label)]);
+const categoryPda = (community: PublicKey, name: string) =>
+  pda([Buffer.from("category"), community.toBuffer(), Buffer.from(name)]);
+const votePda = (proposal: PublicKey, unit: PublicKey) =>
+  pda([Buffer.from("vote"), proposal.toBuffer(), unit.toBuffer()]);
+
+/** All program accounts of a type belonging to the community (first field after the discriminator). */
+const byCommunity = (community: PublicKey) => [
+  { memcmp: { offset: 8, bytes: community.toBase58() } },
+];
+
+// ---------------------------------------------------------------------------
+// Account -> UI type mappers
+// ---------------------------------------------------------------------------
+
+type Raw = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+const num = (v: BN | number) => (typeof v === "number" ? v : v.toNumber());
+const enumKey = (v: Raw) => Object.keys(v)[0];
+
+function toCommunity(address: PublicKey, a: Raw, operatingBalance: number, reserveBalance: number): Community {
+  return {
+    address: address.toBase58(),
+    admin: a.admin.toBase58(),
+    name: a.name,
+    mint: a.mint.toBase58(),
+    operatingVault: a.operatingVault.toBase58(),
+    reserveVault: a.reserveVault.toBase58(),
+    quorumBps: a.quorumBps,
+    reserveBps: a.reserveBps,
+    pettyCashCap: num(a.pettyCashCap),
+    pettyCashSpent: num(a.pettyCashSpent),
+    currentPeriod: a.currentPeriod,
+    unitCount: a.unitCount,
+    categoryCount: a.categoryCount,
+    proposalCount: a.proposalCount,
+    expenseCount: num(a.expenseCount),
+    monthlyBudget: num(a.monthlyBudget),
+    totalAliquotBps: a.totalAliquotBps,
+    operatingBalance,
+    reserveBalance,
+  };
+}
+
+const toUnit = (address: PublicKey, a: Raw): Unit => ({
+  address: address.toBase58(),
+  community: a.community.toBase58(),
+  owner: a.owner.toBase58(),
+  label: a.label,
+  aliquotBps: a.aliquotBps,
+  lastPaidPeriod: a.lastPaidPeriod,
+});
+
+const toCategory = (address: PublicKey, a: Raw): BudgetCategory => ({
+  address: address.toBase58(),
+  name: a.name,
+  monthlyCap: num(a.monthlyCap),
+  spentThisPeriod: num(a.spentThisPeriod),
+  period: a.period,
+});
+
+const EXPENSE_KINDS: Record<string, ExpenseKind> = {
+  budget: "Budget",
+  pettyCash: "PettyCash",
+  extraordinary: "Extraordinary",
+};
+const toExpense = (address: PublicKey, a: Raw): Expense => ({
+  address: address.toBase58(),
+  kind: EXPENSE_KINDS[enumKey(a.kind)],
+  category: a.category ? a.category.toBase58() : null,
+  vendor: a.vendor.toBase58(),
+  amount: num(a.amount),
+  description: a.description,
+  receiptUri: a.receiptUri,
+  period: a.period,
+  timestamp: num(a.timestamp),
+  index: num(a.index),
+});
+
+const toProposal = (address: PublicKey, a: Raw): Proposal => ({
+  address: address.toBase58(),
+  description: a.description,
+  amount: num(a.amount),
+  vendor: a.vendor.toBase58(),
+  quoteUri: a.quoteUri,
+  source: enumKey(a.source) === "reserve" ? "Reserve" : "Operating",
+  yesVotes: a.yesVotes,
+  noVotes: a.noVotes,
+  deadline: num(a.deadline),
+  executed: a.executed,
+  index: a.index,
+});
+
+async function tokenBalance(connection: Connection, account: PublicKey): Promise<number> {
+  const b = await connection.getTokenAccountBalance(account);
+  return Number(b.value.amount);
+}
+
+// ---------------------------------------------------------------------------
+// Reads
+// ---------------------------------------------------------------------------
+
+async function fetchCommunity(program: Program<CuentasClaras>): Promise<Community> {
+  const key = communityKey();
+  const a = await program.account.community.fetch(key);
+  const conn = program.provider.connection;
+  const [op, res] = await Promise.all([
+    tokenBalance(conn, a.operatingVault),
+    tokenBalance(conn, a.reserveVault),
+  ]);
+  return toCommunity(key, a, op, res);
+}
+
+export async function getCommunitySnapshot(period?: number): Promise<CommunitySnapshot> {
+  const program = programFor();
+  const key = communityKey();
+  const [community, units, categories, expenses, proposals] = await Promise.all([
+    fetchCommunity(program),
+    program.account.unit.all(byCommunity(key)),
+    program.account.budgetCategory.all(byCommunity(key)),
+    program.account.expense.all(byCommunity(key)),
+    program.account.proposal.all(byCommunity(key)),
+  ]);
+  const p = Math.min(Math.max(period ?? community.currentPeriod, 1), community.currentPeriod);
+  const periodExpenses = expenses
+    .map((e) => toExpense(e.publicKey, e.account))
+    .filter((e) => e.period === p)
+    .sort((a, b) => b.timestamp - a.timestamp || b.index - a.index);
+  return {
+    community,
+    period: p,
+    units: units.map((u) => toUnit(u.publicKey, u.account)).sort((a, b) => a.label.localeCompare(b.label)),
+    categories: categories
+      .map((c) => toCategory(c.publicKey, c.account))
+      .sort((a, b) => b.monthlyCap - a.monthlyCap)
+      .map((c) => ({
+        ...c,
+        spentInPeriod: periodExpenses
+          .filter((e) => e.category === c.address)
+          .reduce((sum, e) => sum + e.amount, 0),
+      })),
+    pettyCashSpentInPeriod: periodExpenses
+      .filter((e) => e.kind === "PettyCash")
+      .reduce((sum, e) => sum + e.amount, 0),
+    expenses: periodExpenses,
+    proposals: proposals.map((x) => toProposal(x.publicKey, x.account)).sort((a, b) => b.index - a.index),
+  };
+}
+
+export async function getUnits(): Promise<Unit[]> {
+  const program = programFor();
+  const units = await program.account.unit.all(byCommunity(communityKey()));
+  return units.map((u) => toUnit(u.publicKey, u.account)).sort((a, b) => a.label.localeCompare(b.label));
+}
+
+export async function getUnitByOwner(owner: Address): Promise<Unit | null> {
+  const program = programFor();
+  const units = await program.account.unit.all([
+    ...byCommunity(communityKey()),
+    { memcmp: { offset: 8 + 32, bytes: owner } },
+  ]);
+  return units.length ? toUnit(units[0].publicKey, units[0].account) : null;
+}
+
+export async function getUnitVotes(unit: Address): Promise<Record<Address, boolean>> {
+  const program = programFor();
+  const proposals = await program.account.proposal.all(byCommunity(communityKey()));
+  const unitKey = new PublicKey(unit);
+  const records = await program.account.voteRecord.fetchMultiple(
+    proposals.map((p) => votePda(p.publicKey, unitKey))
+  );
+  const out: Record<Address, boolean> = {};
+  records.forEach((r, i) => {
+    if (r) out[proposals[i].publicKey.toBase58()] = r.approve;
+  });
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Writes
+// ---------------------------------------------------------------------------
+
+function writer(ctx: ChainContext) {
+  if (!ctx.wallet) throw new Error("WalletNotConnected");
+  return { program: programFor(ctx.wallet, ctx.connection), signer: ctx.wallet.publicKey };
+}
+
+/** Creates the vendor's USDC account if needed (paid by the signer) and returns it. */
+function vendorAta(payer: PublicKey, vendor: PublicKey, mint: PublicKey) {
+  const ata = getAssociatedTokenAddressSync(mint, vendor, true);
+  const ix: TransactionInstruction = createAssociatedTokenAccountIdempotentInstruction(payer, ata, vendor, mint);
+  return { ata, ix };
+}
+
+async function communityAccount(program: Program<CuentasClaras>) {
+  const key = communityKey();
+  return { key, c: await program.account.community.fetch(key) };
+}
+
+export async function payFee(ctx: ChainContext, unit: Address): Promise<TxResult> {
+  const { program, signer } = writer(ctx);
+  const { key, c } = await communityAccount(program);
+  const signature = await program.methods
+    .payFee()
+    .accountsPartial({
+      owner: signer,
+      community: key,
+      unit: new PublicKey(unit),
+      mint: c.mint,
+      ownerToken: getAssociatedTokenAddressSync(c.mint, signer),
+      operatingVault: c.operatingVault,
+      reserveVault: c.reserveVault,
+      tokenProgram: TOKEN_PROGRAM_ID,
+    })
+    .rpc();
+  return { signature };
+}
+
+export async function vote(ctx: ChainContext, proposal: Address, unit: Address, approve: boolean): Promise<TxResult> {
+  const { program, signer } = writer(ctx);
+  const proposalKey = new PublicKey(proposal);
+  const unitKey = new PublicKey(unit);
+  const signature = await program.methods
+    .vote(approve)
+    .accountsPartial({
+      owner: signer,
+      community: communityKey(),
+      unit: unitKey,
+      proposal: proposalKey,
+      voteRecord: votePda(proposalKey, unitKey),
+    })
+    .rpc();
+  return { signature };
+}
+
+export async function addUnit(
+  ctx: ChainContext,
+  input: { label: string; owner: Address; aliquotBps: number }
+): Promise<TxResult> {
+  const { program, signer } = writer(ctx);
+  const key = communityKey();
+  const signature = await program.methods
+    .addUnit(input.label, new PublicKey(input.owner), input.aliquotBps)
+    .accountsPartial({ admin: signer, community: key, unit: unitPda(key, input.label) })
+    .rpc();
+  return { signature };
+}
+
+export async function setBudgetCategory(
+  ctx: ChainContext,
+  input: { name: string; monthlyCap: number }
+): Promise<TxResult> {
+  const { program, signer } = writer(ctx);
+  const key = communityKey();
+  const signature = await program.methods
+    .setBudgetCategory(input.name, new BN(input.monthlyCap))
+    .accountsPartial({ admin: signer, community: key, category: categoryPda(key, input.name) })
+    .rpc();
+  return { signature };
+}
+
+interface SpendInput {
+  vendor: Address;
+  amount: number;
+  description: string;
+  receiptUri: string;
+}
+
+export async function spendFromBudget(ctx: ChainContext, category: Address, input: SpendInput): Promise<TxResult> {
+  const { program, signer } = writer(ctx);
+  const { key, c } = await communityAccount(program);
+  const { ata, ix } = vendorAta(signer, new PublicKey(input.vendor), c.mint);
+  const signature = await program.methods
+    .spendFromBudget(new BN(input.amount), input.description, input.receiptUri)
+    .accountsPartial({
+      admin: signer,
+      community: key,
+      category: new PublicKey(category),
+      mint: c.mint,
+      operatingVault: c.operatingVault,
+      vendorToken: ata,
+      expense: expensePda(key, c.expenseCount.toNumber()),
+      tokenProgram: TOKEN_PROGRAM_ID,
+    })
+    .preInstructions([ix])
+    .rpc();
+  return { signature };
+}
+
+export async function spendPettyCash(ctx: ChainContext, input: SpendInput): Promise<TxResult> {
+  const { program, signer } = writer(ctx);
+  const { key, c } = await communityAccount(program);
+  const { ata, ix } = vendorAta(signer, new PublicKey(input.vendor), c.mint);
+  const signature = await program.methods
+    .spendPettyCash(new BN(input.amount), input.description, input.receiptUri)
+    .accountsPartial({
+      admin: signer,
+      community: key,
+      mint: c.mint,
+      operatingVault: c.operatingVault,
+      vendorToken: ata,
+      expense: expensePda(key, c.expenseCount.toNumber()),
+      tokenProgram: TOKEN_PROGRAM_ID,
+    })
+    .preInstructions([ix])
+    .rpc();
+  return { signature };
+}
+
+export async function createProposal(
+  ctx: ChainContext,
+  input: { description: string; amount: number; vendor: Address; quoteUri: string; deadline: number; source: ProposalSource }
+): Promise<TxResult> {
+  const { program, signer } = writer(ctx);
+  const { key, c } = await communityAccount(program);
+  const signature = await program.methods
+    .createProposal(
+      input.description,
+      new BN(input.amount),
+      new PublicKey(input.vendor),
+      input.quoteUri,
+      new BN(input.deadline),
+      input.source === "Reserve" ? { reserve: {} } : { operating: {} }
+    )
+    .accountsPartial({ admin: signer, community: key, proposal: proposalPda(key, c.proposalCount) })
+    .rpc();
+  return { signature };
+}
+
+export async function executeProposal(ctx: ChainContext, proposal: Address): Promise<TxResult> {
+  const { program, signer } = writer(ctx);
+  const { key, c } = await communityAccount(program);
+  const proposalKey = new PublicKey(proposal);
+  const p = await program.account.proposal.fetch(proposalKey);
+  const { ata, ix } = vendorAta(signer, p.vendor, c.mint);
+  const signature = await program.methods
+    .executeProposal()
+    .accountsPartial({
+      executor: signer,
+      community: key,
+      proposal: proposalKey,
+      mint: c.mint,
+      sourceVault: "reserve" in p.source ? c.reserveVault : c.operatingVault,
+      vendorToken: ata,
+      expense: expensePda(key, c.expenseCount.toNumber()),
+      tokenProgram: TOKEN_PROGRAM_ID,
+    })
+    .preInstructions([ix])
+    .rpc();
+  return { signature };
+}
+
+export async function advancePeriod(ctx: ChainContext): Promise<TxResult> {
+  const { program, signer } = writer(ctx);
+  const signature = await program.methods
+    .advancePeriod()
+    .accountsPartial({ admin: signer, community: communityKey() })
+    .rpc();
+  return { signature };
+}
+
+export async function getCommunity(): Promise<Community> {
+  return fetchCommunity(programFor());
+}

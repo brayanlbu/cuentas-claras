@@ -282,6 +282,9 @@ async function main() {
   };
   const out = path.join(__dirname, `demo-${cluster}.json`);
   fs.writeFileSync(out, JSON.stringify(demo, null, 2) + "\n");
+  // The frontend reads vendor names and addresses from here.
+  const appOut = path.join(__dirname, "..", "app", "src", "lib", `demo-${cluster}.json`);
+  fs.writeFileSync(appOut, JSON.stringify(demo, null, 2) + "\n");
 
   console.log(`
 Done ✅

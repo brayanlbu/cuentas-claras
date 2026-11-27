@@ -9,6 +9,8 @@
  */
 import type { AnchorWallet } from "@solana/wallet-adapter-react";
 import type { Connection } from "@solana/web3.js";
+import * as chain from "./chain";
+import { USE_MOCK } from "./config";
 import { programError } from "./errors";
 import { computeFee } from "./format";
 import { mockKey } from "./mockKeys";
@@ -56,6 +58,13 @@ function changed() {
   listeners.forEach((cb) => cb());
 }
 
+/** Runs an on-chain write and notifies listeners so views reload. */
+async function chainWrite(fn: () => Promise<TxResult>): Promise<TxResult> {
+  const res = await fn();
+  changed();
+  return res;
+}
+
 /** Mock only: the admin wallet of the demo community (used by the "modo demo" buttons). */
 export const DEMO_ADMIN = MOCK_ADMIN;
 
@@ -69,6 +78,7 @@ export const DEMO_ADMIN = MOCK_ADMIN;
  * (on-chain `spent_this_period` only exists for the current period).
  */
 export async function getCommunitySnapshot(period?: number): Promise<CommunitySnapshot> {
+  if (!USE_MOCK) return chain.getCommunitySnapshot(period);
   // TODO(chain): program.account.community.fetch(COMMUNITY_ADDRESS);
   //   units      = program.account.unit.all([{ memcmp: { offset: 8, bytes: COMMUNITY_ADDRESS } }]);
   //   categories = program.account.budgetCategory.all(<same filter>);
@@ -95,6 +105,7 @@ export async function getCommunitySnapshot(period?: number): Promise<CommunitySn
 
 /** The unit owned by `owner` (wallet address), or null. */
 export async function getUnitByOwner(owner: Address): Promise<Unit | null> {
+  if (!USE_MOCK) return chain.getUnitByOwner(owner);
   // TODO(chain): program.account.unit.all([community filter, { memcmp: { offset: 8 + 32, bytes: owner } }]).
   await delay(150);
   return structuredClone(db().units.find((u) => u.owner === owner) ?? null);
@@ -102,11 +113,13 @@ export async function getUnitByOwner(owner: Address): Promise<Unit | null> {
 
 /** Mock/demo helper: all units, for the "ver como vecino (demo)" picker. */
 export async function getUnits(): Promise<Unit[]> {
+  if (!USE_MOCK) return chain.getUnits();
   return structuredClone(db().units);
 }
 
 /** proposalAddress -> approve, for proposals this unit already voted on. */
 export async function getUnitVotes(unit: Address): Promise<Record<Address, boolean>> {
+  if (!USE_MOCK) return chain.getUnitVotes(unit);
   // TODO(chain): for each proposal, derive VoteRecord PDA ["vote", proposal, unit] and
   //   connection.getMultipleAccountsInfo(...). (Only existence is stored unless the program saves `approve`.)
   await delay(100);
@@ -122,6 +135,15 @@ export async function getUnitVotes(unit: Address): Promise<Record<Address, boole
  * which is an approximation — exact history would need tx history (getSignaturesForAddress on the unit PDA).
  */
 export async function getUnitPaymentHistory(unit: Address): Promise<FeePayment[]> {
+  if (!USE_MOCK) {
+    const [community, units] = await Promise.all([chain.getCommunity(), chain.getUnits()]);
+    const u = units.find((x) => x.address === unit);
+    if (!u) return [];
+    const fee = computeFee(community, u);
+    const out: FeePayment[] = [];
+    for (let p = u.lastPaidPeriod; p >= 1; p--) out.push({ period: p, base: fee.base, reserve: fee.reserve, signature: null });
+    return out;
+  }
   // TODO(chain): optionally parse getSignaturesForAddress(unitPda) to attach real signatures.
   await delay(100);
   const s = db();
@@ -155,6 +177,7 @@ async function done(): Promise<TxResult> {
 
 /** pay_fee: unit owner pays base -> operating vault and reserve -> reserve vault. */
 export async function payFee(ctx: ActionContext, unit: Address, mockSigner?: Address): Promise<TxResult> {
+  if (!USE_MOCK) return chainWrite(() => chain.payFee(ctx, unit));
   // TODO(chain): program.methods.payFee().accounts({ community, unit, owner, ownerToken (ATA), operatingVault, reserveVault, ... }).rpc();
   requireWallet(ctx, mockSigner);
   await delay();
@@ -170,6 +193,7 @@ export async function payFee(ctx: ActionContext, unit: Address, mockSigner?: Add
 
 /** vote: one vote per unit (VoteRecord PDA), only before the deadline. */
 export async function vote(ctx: ActionContext, proposal: Address, unit: Address, approve: boolean, mockSigner?: Address): Promise<TxResult> {
+  if (!USE_MOCK) return chainWrite(() => chain.vote(ctx, proposal, unit, approve));
   // TODO(chain): program.methods.vote(approve).accounts({ community, proposal, unit, owner, voteRecord }).rpc();
   requireWallet(ctx, mockSigner);
   await delay();
@@ -190,6 +214,7 @@ export interface AddUnitInput {
   aliquotBps: number;
 }
 export async function addUnit(ctx: ActionContext, input: AddUnitInput, mockSigner?: Address): Promise<TxResult> {
+  if (!USE_MOCK) return chainWrite(() => chain.addUnit(ctx, input));
   // TODO(chain): program.methods.addUnit(label, new PublicKey(owner), aliquotBps).accounts({ community, admin, unit }).rpc();
   requireAdmin(ctx, mockSigner);
   const s = db();
@@ -213,6 +238,7 @@ export interface SetCategoryInput {
 }
 /** Creates the category or updates its cap (PDA by name). Keeps community.monthlyBudget in sync. */
 export async function setBudgetCategory(ctx: ActionContext, input: SetCategoryInput, mockSigner?: Address): Promise<TxResult> {
+  if (!USE_MOCK) return chainWrite(() => chain.setBudgetCategory(ctx, input));
   // TODO(chain): program.methods.setBudgetCategory(name, new BN(monthlyCap)).accounts({ community, admin, category }).rpc();
   requireAdmin(ctx, mockSigner);
   const s = db();
@@ -258,6 +284,7 @@ function recordExpense(kind: "Budget" | "PettyCash" | "Extraordinary", category:
 
 /** spend_from_budget: pays the vendor from the operating vault, fails with BudgetCapExceeded over cap. */
 export async function spendFromBudget(ctx: ActionContext, category: Address, input: SpendInput, mockSigner?: Address): Promise<TxResult> {
+  if (!USE_MOCK) return chainWrite(() => chain.spendFromBudget(ctx, category, input));
   // TODO(chain): program.methods.spendFromBudget(new BN(amount), description, receiptUri)
   //   .accounts({ community, admin, category, operatingVault, vendor, vendorToken (vendor ATA), expense }).rpc();
   requireAdmin(ctx, mockSigner);
@@ -279,6 +306,7 @@ export async function spendFromBudget(ctx: ActionContext, category: Address, inp
 
 /** spend_petty_cash: fails with PettyCashCapExceeded over the per-period limit. */
 export async function spendPettyCash(ctx: ActionContext, input: SpendInput, mockSigner?: Address): Promise<TxResult> {
+  if (!USE_MOCK) return chainWrite(() => chain.spendPettyCash(ctx, input));
   // TODO(chain): program.methods.spendPettyCash(new BN(amount), description, receiptUri)
   //   .accounts({ community, admin, operatingVault, vendor, vendorToken, expense }).rpc();
   requireAdmin(ctx, mockSigner);
@@ -303,6 +331,7 @@ export interface CreateProposalInput {
   source: ProposalSource;
 }
 export async function createProposal(ctx: ActionContext, input: CreateProposalInput, mockSigner?: Address): Promise<TxResult> {
+  if (!USE_MOCK) return chainWrite(() => chain.createProposal(ctx, input));
   // TODO(chain): program.methods.createProposal(description, new BN(amount), vendor, quoteUri, new BN(deadline),
   //   source === "Operating" ? { operating: {} } : { reserve: {} }).accounts({ community, admin, proposal }).rpc();
   requireAdmin(ctx, mockSigner);
@@ -323,6 +352,7 @@ export function isProposalApproved(p: Proposal, unitCount: number, quorumBps: nu
 
 /** execute_proposal: anyone can call; pays the vendor directly from the chosen vault. */
 export async function executeProposal(ctx: ActionContext, proposal: Address, mockSigner?: Address): Promise<TxResult> {
+  if (!USE_MOCK) return chainWrite(() => chain.executeProposal(ctx, proposal));
   // TODO(chain): program.methods.executeProposal().accounts({ community, proposal, sourceVault, vendor, vendorToken, expense, payer }).rpc();
   requireWallet(ctx, mockSigner);
   await delay();
@@ -341,6 +371,7 @@ export async function executeProposal(ctx: ActionContext, proposal: Address, moc
 
 /** advance_period: current_period += 1 and petty cash resets. */
 export async function advancePeriod(ctx: ActionContext, mockSigner?: Address): Promise<TxResult> {
+  if (!USE_MOCK) return chainWrite(() => chain.advancePeriod(ctx));
   // TODO(chain): program.methods.advancePeriod().accounts({ community, admin }).rpc();
   requireAdmin(ctx, mockSigner);
   const s = db();

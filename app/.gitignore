@@ -41,3 +41,6 @@ yarn-error.log*
 next-env.d.ts
 
 !.env.example
+
+# Local validator seed output
+/src/lib/demo-localnet.json
