@@ -5,6 +5,9 @@ package_manager = "npm"
 resolution = true
 skip-lint = false
 
+[programs.localnet]
+cuentas_claras = "HEv5VLoD82FP3GDVFaK8cfVMCSA6KNBbCTa1VBSxQ4ym"
+
 [programs.devnet]
 cuentas_claras = "HEv5VLoD82FP3GDVFaK8cfVMCSA6KNBbCTa1VBSxQ4ym"
 
