@@ -17,15 +17,15 @@ export default function ProposalCard({
 
   return (
     <div className="rounded-xl border border-slate-200 p-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="font-semibold text-slate-900">{proposal.description}</p>
           <p className="text-sm text-slate-500">
             Proveedor: {vendorName(proposal.vendor)} · Fondo {proposal.source === "Reserve" ? "de reserva" : "operativo"}
           </p>
         </div>
-        <div className="text-right">
-          <p className="font-bold text-slate-900 tabular-nums">{formatUsdc(proposal.amount)}</p>
+        <div className="text-right shrink-0 space-y-1">
+          <p className="font-bold text-slate-900 tabular-nums text-lg">{formatUsdc(proposal.amount)}</p>
           {proposal.executed ? (
             <Badge tone="emerald">✅ Ejecutada y pagada</Badge>
           ) : closed ? (

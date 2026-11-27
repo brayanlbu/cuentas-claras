@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useActionContext, useNow, useSnapshot } from "@/lib/hooks";
 import { getUnitByOwner, getUnitPaymentHistory, getUnitVotes, getUnits, onDataChange, payFee, vote } from "@/lib/data";
@@ -20,22 +20,19 @@ export default function VecinoView() {
   const now = useNow();
   const { data } = useSnapshot();
 
-  const [walletUnit, setWalletUnit] = useState<Unit | null | undefined>(undefined);
+  const owner = publicKey?.toBase58() ?? null;
+  const [lookup, setLookup] = useState<{ owner: string; unit: Unit | null } | null>(null);
   const [demoUnits, setDemoUnits] = useState<Unit[]>([]);
   const [demoUnitAddr, setDemoUnitAddr] = useState<string>("");
   const [votes, setVotes] = useState<Record<string, boolean>>({});
   const [history, setHistory] = useState<FeePayment[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
 
-  // Wallet -> unit lookup.
+  // Wallet -> unit lookup. undefined = still loading.
   useEffect(() => {
-    if (!publicKey) {
-      setWalletUnit(null);
-      return;
-    }
-    setWalletUnit(undefined);
-    getUnitByOwner(publicKey.toBase58()).then(setWalletUnit);
-  }, [publicKey]);
+    if (owner) getUnitByOwner(owner).then((unit) => setLookup({ owner, unit }));
+  }, [owner]);
+  const walletUnit: Unit | null | undefined = !owner ? null : lookup?.owner === owner ? lookup.unit : undefined;
 
   // Demo picker (mock mode only).
   useEffect(() => {
@@ -52,15 +49,15 @@ export default function VecinoView() {
   const unit = data?.units.find((u) => u.address === unitAddr) ?? null;
   const mockSigner = usingDemo ? demoUnit?.owner : undefined;
 
-  const loadMine = useCallback(() => {
-    if (!unitAddr) return;
-    getUnitVotes(unitAddr).then(setVotes);
-    getUnitPaymentHistory(unitAddr).then(setHistory);
-  }, [unitAddr]);
   useEffect(() => {
-    loadMine();
-    return onDataChange(loadMine);
-  }, [loadMine]);
+    if (!unitAddr) return;
+    const load = () => {
+      getUnitVotes(unitAddr).then(setVotes);
+      getUnitPaymentHistory(unitAddr).then(setHistory);
+    };
+    load();
+    return onDataChange(load);
+  }, [unitAddr]);
 
   async function run(key: string, fn: () => Promise<{ signature: string }>, okMsg: string) {
     setBusy(key);

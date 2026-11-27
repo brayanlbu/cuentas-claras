@@ -232,7 +232,7 @@ function DetalleGastos({ data }: { data: CommunitySnapshot }) {
                   <p className="mt-1 font-medium text-slate-900">{e.description}</p>
                   <p className="text-xs text-slate-500">
                     Pagado a <span className="font-medium text-slate-700" title={e.vendor}>{vendorName(e.vendor)}</span>
-                    {vendorName(e.vendor) !== shortAddress(e.vendor) && <span className="font-mono"> · {shortAddress(e.vendor)}</span>}
+                    {vendorName(e.vendor) !== shortAddress(e.vendor) && <span className="font-mono hidden sm:inline"> · {shortAddress(e.vendor)}</span>}
                     {" · "}
                     {formatDate(e.timestamp)}
                   </p>
