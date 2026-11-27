@@ -23,3 +23,9 @@ out/
 Thumbs.db
 .vscode/
 *.log
+
+# Anchor extras
+**/*.rs.bk
+test-ledger/
+.yarn/
+.surfpool/
