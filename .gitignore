@@ -1,0 +1,25 @@
+# Build output
+target/
+.anchor/
+test-ledger/
+
+# Dependencies
+node_modules/
+
+# Secrets — NEVER commit
+.env*
+!.env.example
+/keys/
+*-keypair.json
+id.json
+
+# Frontend
+.next/
+.vercel/
+out/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+*.log
