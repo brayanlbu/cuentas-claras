@@ -4,7 +4,7 @@ Resume here after any interruption. Times are Caracas (UTC-4).
 
 ## Phase 0 — Setup (Fri 19:00–20:30)
 - [x] Local git repo + `.gitignore` (keys, target, node_modules, .env*, .anchor)
-- [ ] Public GitHub repo `cuentas-claras` connected as `origin`
+- [x] Public GitHub repo `cuentas-claras` connected as `origin`
 - [ ] Toolchain: Rust, Solana CLI (Agave), Anchor via avm, Node 20+
 - [ ] Solana CLI on devnet + dev wallet in `/keys/` + airdrop
 - [ ] `anchor init` + empty program deployed to devnet
