@@ -30,15 +30,15 @@ Yes.
 `HEv5VLoD82FP3GDVFaK8cfVMCSA6KNBbCTa1VBSxQ4ym`
 https://explorer.solana.com/address/HEv5VLoD82FP3GDVFaK8cfVMCSA6KNBbCTa1VBSxQ4ym?cluster=devnet
 
-**Description** (268 words, limit 300)
+**Description** (294 words, limit 300)
 
 > In Venezuela and across Latin America, condominium residents pay a monthly fee and receive a paper "recibo" with a few totals. Nobody sees the invoices, and administrators can overspend or keep the money. Residents only find out when the water pump breaks and there is "no money" for the repair.
 >
-> Cuentas Claras moves the building's money into two on-chain vaults (operating and reserve) owned by a program PDA, not by the administrator. The Anchor program computes each apartment's fee from its aliquot and the approved budget, splits it automatically into the operating vault and a reserve-fund surcharge, and only releases money under three rules: monthly caps per budget category, a petty-cash limit, and resident votes for extraordinary expenses. Every payment goes directly from the vault to the vendor's token account and creates a public Expense record with its invoice link. For voted proposals, the program checks that the receiving account belongs to the vendor the residents approved.
+> Cuentas Claras moves the building's money into two on-chain vaults (operating and reserve) owned by a program PDA, not by the administrator. The Anchor program computes each apartment's fee from its aliquot and the approved budget, splits it automatically into the operating vault and a reserve-fund surcharge, and only releases money under three rules: monthly caps per budget category, a petty-cash limit, and resident votes for extraordinary expenses. Every payment goes directly from the vault to the vendor's token account and creates a public Expense record with its invoice link. For voted proposals, the program checks that the receiving account belongs to the vendor the residents approved. The rules themselves are protected too: after setup, the admin cannot raise a cap. Any budget change is a proposal the residents must approve.
 >
 > The web app has three views. "Recibo del mes" is a public, mobile-first monthly statement anyone can open without a wallet: balances, who paid and who is late, spending bars against each cap, every expense with "Ver factura" and Solana Explorer links, and open proposals. "Vecino" lets a resident pay the fee with Phantom and vote. "Administración" registers expenses and shows the program's rejection in plain Spanish when a payment would exceed the budget.
 >
-> Built solo during the hackathon with Anchor 1.2.2, Next.js and a mock USDC mint on devnet. Ten instructions, seventeen custom errors and 21 passing tests covering fee splits, cap enforcement, double payments, double voting and vendor checks.
+> Built solo during the hackathon with Anchor 1.2.2, Next.js and a mock USDC mint on devnet. Fourteen instructions, eighteen custom errors and 26 passing tests covering fee splits, cap enforcement, budget votes, double payments, double voting and vendor checks.
 
 **Tech stack**
 Solana (devnet) · Anchor 1.2.2 (Rust) · SPL Token (mock USDC, 6 decimals) · Next.js (App Router) · React · TypeScript · Tailwind CSS · Solana Wallet Adapter (Phantom) · Anchor TS client · Vercel

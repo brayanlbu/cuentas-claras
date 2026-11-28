@@ -20,6 +20,8 @@ Resume here after any interruption. Times are Caracas (UTC-4).
 - [x] `scripts/seed.ts` runs on localnet (idempotent)
 - [x] Seed run on devnet — community `GsUSMpP12y8M83fC3irAPN8hQ96Pf6PDFk72DLdC3eVY`, Apto 3B owned by Brayan's Phantom `EZWe…Ro9`
 
+- [x] Budget governance: budget changes after setup require resident votes (BudgetProposal, 4 new ix, 26 tests), redeployed to devnet (437 KB)
+
 ## Phase 2 — Frontend core (Sat 07:00–10:00)
 - [x] Program ID matches in Anchor.toml, lib.rs, frontend config
 - [x] Recibo del mes (`/`) — reads devnet

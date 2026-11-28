@@ -4,7 +4,7 @@
 
 Cuentas claras para tu condominio: cada cuota y cada gasto on-chain, aprobado por vecinos y pagado directo al proveedor.
 
-`Solana devnet` · `Anchor 1.2.2` · `Next.js` · `USDC (devnet)` · `10 instructions` · `21 passing tests` · `Open source (MIT)`
+`Solana devnet` · `Anchor 1.2.2` · `Next.js` · `USDC (devnet)` · `14 instructions` · `26 passing tests` · `Open source (MIT)`
 
 ---
 
@@ -55,6 +55,14 @@ Example from the demo building ("Residencias Los Samanes", budget $870 + $50 pet
 
 Voting closes at the deadline (`VotingClosed`); a unit cannot vote twice (`AlreadyVoted`).
 
+### Residents also vote the budget itself
+
+Caps only protect residents if the admin cannot simply raise them. So **once the building has units, every budget change is a vote**:
+
+- Raising or lowering a category's monthly cap, creating a new category, or changing the petty-cash cap → the admin opens a **budget proposal** (`create_budget_proposal`), residents vote (`vote_budget`, same one-vote-per-unit rule), and only an approved proposal is applied (`execute_budget_proposal` / `execute_petty_cash_proposal`, callable by anyone).
+- Calling `set_budget_category` directly fails with **`BudgetChangeRequiresVote`**. It only works during setup, before the first unit is added.
+- The same approval rule as payment proposals applies, and the old cap is stored in the proposal so voters see "Vigilancia: $400 → $450".
+
 ### Money flow
 
 ```mermaid
@@ -94,9 +102,10 @@ Source: [`programs/cuentas-claras/src/`](programs/cuentas-claras/src/) · IDL pu
 | `BudgetCategory` | `["category", community, name]` | `monthly_cap`, `spent_this_period`, `period` (reset lazily when stale) |
 | `Expense` | `["expense", community, expense_count (u64 LE)]` | Kind (Budget / PettyCash / Extraordinary), category, vendor, amount, description, `receipt_uri`, period, timestamp |
 | `Proposal` | `["proposal", community, proposal_count (u32 LE)]` | Description, amount, vendor, `quote_uri`, source vault, yes/no votes, deadline, executed |
-| `VoteRecord` | `["vote", proposal, unit]` | Existence = this unit already voted |
+| `BudgetProposal` | `["budget_proposal", community, proposal_count (u32 LE)]` | Category name (or petty cash), `old_cap` → `new_cap`, yes/no votes, deadline, executed. Shares the proposal counter with `Proposal`. |
+| `VoteRecord` | `["vote", proposal, unit]` | Existence = this unit already voted (works for both proposal kinds); stores the vote direction |
 
-Design choice: `Community.monthly_budget` is kept in sync by `set_budget_category`, so `pay_fee` needs no remaining accounts to compute the fee.
+Design choice: `Community.monthly_budget` is kept in sync whenever a category cap changes (setup or approved budget proposal), so `pay_fee` needs no remaining accounts to compute the fee.
 
 ### Instructions
 
@@ -104,7 +113,7 @@ Design choice: `Community.monthly_budget` is kept in sync by `set_budget_categor
 |---|---|---|---|
 | 1 | `create_community(name, quorum_bps, reserve_bps, petty_cash_cap)` | admin | Creates the Community PDA and both PDA-owned vaults; validates bps ≤ 10000. |
 | 2 | `add_unit(label, owner, aliquot_bps)` | admin | Sum of all aliquots cannot exceed 100% (`AliquotOverflow`). |
-| 3 | `set_budget_category(name, monthly_cap)` | admin | Creates or updates a category and keeps `monthly_budget` in sync. |
+| 3 | `set_budget_category(name, monthly_cap)` | admin | **Setup only** (no units yet): creates/updates a category. Afterwards fails with `BudgetChangeRequiresVote`. |
 | 4 | `pay_fee()` | unit owner | Computes base + reserve on-chain, splits into the two vaults, once per period. |
 | 5 | `spend_from_budget(amount, description, receipt_uri)` | admin | Category cap per period, receipt required, vault → vendor, creates `Expense`. |
 | 6 | `spend_petty_cash(amount, description, receipt_uri)` | admin | Petty-cash cap per period, receipt required, vault → vendor, creates `Expense`. |
@@ -112,16 +121,20 @@ Design choice: `Community.monthly_budget` is kept in sync by `set_budget_categor
 | 8 | `vote(approve)` | unit owner | One vote per unit (`VoteRecord`), only before the deadline. |
 | 9 | `execute_proposal()` | anyone | Approval rule above; pays the voted vendor from the chosen vault; once; creates `Expense` (Extraordinary). |
 | 10 | `advance_period()` | admin | `current_period += 1`, resets petty cash (category counters reset lazily). |
+| 11 | `create_budget_proposal(category_name, is_petty_cash, new_cap, deadline)` | admin | Proposes a new category cap (or new category) or a new petty-cash cap; records the old cap. |
+| 12 | `vote_budget(approve)` | unit owner | One vote per unit, only before the deadline. |
+| 13 | `execute_budget_proposal()` | anyone | Same approval rule; applies the new category cap (creating the category if new) and updates `monthly_budget`; once. |
+| 14 | `execute_petty_cash_proposal()` | anyone | Same approval rule; applies the new petty-cash cap; once. |
 
 All vault transfers use `transfer_checked`, all arithmetic is checked, and all text fields are length-validated.
 
 ### Custom errors
 
-`Unauthorized` · `BudgetCapExceeded` · `PettyCashCapExceeded` · `AlreadyPaidThisPeriod` · `AlreadyVoted` · `VotingClosed` · `ProposalNotApproved` · `ProposalAlreadyExecuted` · `ReceiptRequired` · `InsufficientVaultFunds` · plus validation errors `InvalidText`, `InvalidBps`, `AliquotOverflow`, `InvalidAmount`, `InvalidDeadline`, `InvalidVendor`, `MathOverflow`.
+`Unauthorized` · `BudgetCapExceeded` · `PettyCashCapExceeded` · `AlreadyPaidThisPeriod` · `AlreadyVoted` · `VotingClosed` · `ProposalNotApproved` · `ProposalAlreadyExecuted` · `ReceiptRequired` · `InsufficientVaultFunds` · plus validation errors `InvalidText`, `InvalidBps`, `AliquotOverflow`, `InvalidAmount`, `InvalidDeadline`, `InvalidVendor`, `MathOverflow`, and `BudgetChangeRequiresVote` (budget governance).
 
 The frontend maps each one to a friendly Spanish message, e.g. *"Este gasto supera el presupuesto de Vigilancia para este mes."*
 
-### Tests — 21 passing ([`tests/cuentas-claras.ts`](tests/cuentas-claras.ts))
+### Tests — 26 passing ([`tests/cuentas-claras.ts`](tests/cuentas-claras.ts))
 
 | Area | What is proven |
 |---|---|
@@ -131,6 +144,7 @@ The frontend maps each one to a friendly Spanish message, e.g. *"Este gasto supe
 | Petty cash | Cap enforced per period (`PettyCashCapExceeded`) |
 | New period | `advance_period` resets petty cash and category counters · spending more than the vault holds fails (`InsufficientVaultFunds`) · a unit can pay again in the new month |
 | Proposals | Double vote fails (`AlreadyVoted`) · not enough votes → `ProposalNotApproved` · majority-approved proposal pays the vendor from the reserve · wrong vault or a token account not owned by the voted vendor (e.g. the admin's) is rejected · cannot execute twice · voting closes at the deadline · a rejected proposal (quorum reached, yes ≤ no) cannot execute |
+| Budget governance | After setup the admin cannot change caps directly (`BudgetChangeRequiresVote`) · a cap increase applies only after a majority approves, updating `monthly_budget` · a new category can be created by vote · the petty-cash cap changes only by vote (and only through its own instruction) · a rejected budget change is never applied · double vote / double execution fail |
 
 ---
 
@@ -230,12 +244,12 @@ npm run dev                  # http://localhost:3000
 
 ```
 programs/cuentas-claras/src/   Anchor program
-  lib.rs                       entrypoints (10 instructions)
+  lib.rs                       entrypoints (14 instructions)
   state.rs                     accounts (Community, Unit, BudgetCategory, Expense, Proposal, VoteRecord)
   error.rs                     custom errors
   utils.rs                     bps math, PDA-signed vault transfer
   instructions/*.rs            one file per instruction
-tests/cuentas-claras.ts        21 Anchor tests
+tests/cuentas-claras.ts        26 Anchor tests
 scripts/seed.ts                demo building on devnet
 app/                           Next.js frontend
   src/app/                     routes: / (Recibo), /vecino, /admin
