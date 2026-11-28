@@ -62,6 +62,7 @@ function changed() {
 /** Runs an on-chain write and notifies listeners so views reload. */
 async function chainWrite(fn: () => Promise<TxResult>): Promise<TxResult> {
   const res = await fn();
+  chain.invalidateCache();
   changed();
   return res;
 }

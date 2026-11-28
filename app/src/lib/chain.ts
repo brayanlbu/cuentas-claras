@@ -184,6 +184,75 @@ async function tokenBalance(connection: Connection, account: PublicKey): Promise
 }
 
 // ---------------------------------------------------------------------------
+// One query for the whole building (public devnet RPC rate-limits heavy calls)
+// ---------------------------------------------------------------------------
+
+/** Retries a read when the RPC answers 429 (rate limit), with backoff. */
+async function withRetry<T>(fn: () => Promise<T>, tries = 5): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (err) {
+      const msg = String((err as Error)?.message ?? err);
+      if (i >= tries - 1 || !/429|Too many requests/i.test(msg)) throw err;
+      await new Promise((r) => setTimeout(r, 600 * 2 ** i));
+    }
+  }
+}
+
+type Decoded = { publicKey: PublicKey; account: Raw };
+interface CommunityAccounts {
+  units: Decoded[];
+  categories: Decoded[];
+  expenses: Decoded[];
+  proposals: Decoded[];
+  budgetProposals: Decoded[];
+}
+const ACCOUNT_GROUPS: Record<string, keyof CommunityAccounts> = {
+  Unit: "units",
+  BudgetCategory: "categories",
+  Expense: "expenses",
+  Proposal: "proposals",
+  BudgetProposal: "budgetProposals",
+};
+
+let cache: { at: number; data: Promise<CommunityAccounts> } | null = null;
+
+/**
+ * Every Unit, BudgetCategory, Expense, Proposal and BudgetProposal of the
+ * community in a single getProgramAccounts call (they all store `community`
+ * right after the discriminator), decoded by discriminator. Cached for a few
+ * seconds and shared between concurrent callers.
+ */
+function communityAccounts(program: Program<CuentasClaras>, fresh = false): Promise<CommunityAccounts> {
+  if (!fresh && cache && Date.now() - cache.at < 4000) return cache.data;
+  const data = withRetry(async () => {
+    const raw = await program.provider.connection.getProgramAccounts(program.programId, {
+      filters: byCommunity(communityKey()),
+    });
+    const out: CommunityAccounts = { units: [], categories: [], expenses: [], proposals: [], budgetProposals: [] };
+    for (const { pubkey, account } of raw) {
+      const disc = account.data.subarray(0, 8);
+      const def = idl.accounts.find((a) => Buffer.from(a.discriminator).equals(disc));
+      const group = def && ACCOUNT_GROUPS[def.name];
+      if (!def || !group) continue;
+      // The TS coder keys accounts by camelCase name ("Unit" -> "unit").
+      const coderName = def.name[0].toLowerCase() + def.name.slice(1);
+      out[group].push({ publicKey: pubkey, account: program.coder.accounts.decode(coderName, account.data) });
+    }
+    return out;
+  });
+  cache = { at: Date.now(), data };
+  data.catch(() => (cache = null));
+  return data;
+}
+
+/** Call after a write so the next read sees the new state. */
+export function invalidateCache() {
+  cache = null;
+}
+
+// ---------------------------------------------------------------------------
 // Reads
 // ---------------------------------------------------------------------------
 
@@ -191,23 +260,18 @@ async function fetchCommunity(program: Program<CuentasClaras>): Promise<Communit
   const key = communityKey();
   const a = await program.account.community.fetch(key);
   const conn = program.provider.connection;
-  const [op, res] = await Promise.all([
-    tokenBalance(conn, a.operatingVault),
-    tokenBalance(conn, a.reserveVault),
-  ]);
+  const [op, res] = await withRetry(() =>
+    Promise.all([tokenBalance(conn, a.operatingVault), tokenBalance(conn, a.reserveVault)])
+  );
   return toCommunity(key, a, op, res);
 }
 
 export async function getCommunitySnapshot(period?: number): Promise<CommunitySnapshot> {
   const program = programFor();
   const key = communityKey();
-  const [community, units, categories, expenses, proposals, budgetProposals] = await Promise.all([
-    fetchCommunity(program),
-    program.account.unit.all(byCommunity(key)),
-    program.account.budgetCategory.all(byCommunity(key)),
-    program.account.expense.all(byCommunity(key)),
-    program.account.proposal.all(byCommunity(key)),
-    program.account.budgetProposal.all(byCommunity(key)),
+  const [community, { units, categories, expenses, proposals, budgetProposals }] = await Promise.all([
+    withRetry(() => fetchCommunity(program)),
+    communityAccounts(program),
   ]);
   const p = Math.min(Math.max(period ?? community.currentPeriod, 1), community.currentPeriod);
   const periodExpenses = expenses
@@ -240,31 +304,24 @@ export async function getCommunitySnapshot(period?: number): Promise<CommunitySn
 
 export async function getUnits(): Promise<Unit[]> {
   const program = programFor();
-  const units = await program.account.unit.all(byCommunity(communityKey()));
+  const { units } = await communityAccounts(program);
   return units.map((u) => toUnit(u.publicKey, u.account)).sort((a, b) => a.label.localeCompare(b.label));
 }
 
 export async function getUnitByOwner(owner: Address): Promise<Unit | null> {
-  const program = programFor();
-  const units = await program.account.unit.all([
-    ...byCommunity(communityKey()),
-    { memcmp: { offset: 8 + 32, bytes: owner } },
-  ]);
-  return units.length ? toUnit(units[0].publicKey, units[0].account) : null;
+  const { units } = await communityAccounts(programFor());
+  const mine = units.find((u) => u.account.owner.toBase58() === owner);
+  return mine ? toUnit(mine.publicKey, mine.account) : null;
 }
 
 export async function getUnitVotes(unit: Address): Promise<Record<Address, boolean>> {
   const program = programFor();
-  const key = communityKey();
   // Payment and budget proposals use the same VoteRecord PDA scheme ["vote", proposal, unit].
-  const [proposals, budgetProposals] = await Promise.all([
-    program.account.proposal.all(byCommunity(key)),
-    program.account.budgetProposal.all(byCommunity(key)),
-  ]);
+  const { proposals, budgetProposals } = await communityAccounts(program);
   const keys = [...proposals, ...budgetProposals].map((p) => p.publicKey);
   const unitKey = new PublicKey(unit);
   const records = keys.length
-    ? await program.account.voteRecord.fetchMultiple(keys.map((k) => votePda(k, unitKey)))
+    ? await withRetry(() => program.account.voteRecord.fetchMultiple(keys.map((k) => votePda(k, unitKey))))
     : [];
   const out: Record<Address, boolean> = {};
   records.forEach((r, i) => {
