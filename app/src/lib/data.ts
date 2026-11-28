@@ -457,3 +457,19 @@ export async function advancePeriod(ctx: ActionContext, mockSigner?: Address): P
   s.community.pettyCashSpent = 0;
   return done();
 }
+
+/** Rent deposit locked by each vote (VoteRecord account), refunded by closeVoteRecord. */
+export const VOTE_DEPOSIT_SOL = 0.00102;
+
+/** close_vote_record: once a proposal is executed or past its deadline, refunds the vote deposit to the unit owner. */
+export async function closeVoteRecord(ctx: ActionContext, proposal: Address, unit: Address, mockSigner?: Address): Promise<TxResult> {
+  if (!USE_MOCK) return chainWrite(() => chain.closeVoteRecord(ctx, proposal, unit));
+  requireWallet(ctx, mockSigner);
+  await delay();
+  const s = db();
+  const p = s.proposals.find((x) => x.address === proposal) ?? s.budgetProposals.find((x) => x.address === proposal);
+  if (!p || !(p.executed || Date.now() / 1000 > p.deadline)) throw programError("VotingStillOpen");
+  if (!(unit in (s.votes[proposal] ?? {}))) throw programError("Unauthorized");
+  delete s.votes[proposal][unit];
+  return done();
+}

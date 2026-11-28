@@ -22,6 +22,7 @@ export const PROGRAM_ERRORS = [
   "InvalidVendor",
   "MathOverflow",
   "BudgetChangeRequiresVote",
+  "VotingStillOpen",
 ] as const;
 
 export type ProgramErrorName = (typeof PROGRAM_ERRORS)[number];
@@ -71,6 +72,8 @@ export function friendlyMessage(name: ProgramErrorName, ctx: ErrorContext = {}):
       return "El monto es demasiado grande.";
     case "BudgetChangeRequiresVote":
       return "Los cambios de presupuesto ahora se aprueban por votación de los vecinos. Crea una propuesta de presupuesto.";
+    case "VotingStillOpen":
+      return "El depósito del voto se puede recuperar cuando la propuesta se ejecute o termine la votación.";
   }
 }
 

@@ -4,7 +4,7 @@
 
 Cuentas claras para tu condominio: cada cuota y cada gasto on-chain, aprobado por vecinos y pagado directo al proveedor.
 
-`Solana devnet` · `Anchor 1.2.2` · `Next.js` · `USDC (devnet)` · `14 instructions` · `26 passing tests` · `Open source (MIT)`
+`Solana devnet` · `Anchor 1.2.2` · `Next.js` · `USDC (devnet)` · `15 instructions` · `29 passing tests` · `Open source (MIT)`
 
 **▶ Live demo:** https://cuentas-claras-xi-mocha.vercel.app · **Program (devnet):** [`HEv5VLoD82FP3GDVFaK8cfVMCSA6KNBbCTa1VBSxQ4ym`](https://explorer.solana.com/address/HEv5VLoD82FP3GDVFaK8cfVMCSA6KNBbCTa1VBSxQ4ym?cluster=devnet)
 
@@ -127,16 +127,17 @@ Design choice: `Community.monthly_budget` is kept in sync whenever a category ca
 | 12 | `vote_budget(approve)` | unit owner | One vote per unit, only before the deadline. |
 | 13 | `execute_budget_proposal()` | anyone | Same approval rule; applies the new category cap (creating the category if new) and updates `monthly_budget`; once. |
 | 14 | `execute_petty_cash_proposal()` | anyone | Same approval rule; applies the new petty-cash cap; once. |
+| 15 | `close_vote_record()` | anyone | Once a proposal is executed or past its deadline, closes a vote record and **refunds its rent deposit to the unit owner** (enforced), so voting costs residents nothing beyond the network fee. Fails with `VotingStillOpen` before that. |
 
 All vault transfers use `transfer_checked`, all arithmetic is checked, and all text fields are length-validated.
 
 ### Custom errors
 
-`Unauthorized` · `BudgetCapExceeded` · `PettyCashCapExceeded` · `AlreadyPaidThisPeriod` · `AlreadyVoted` · `VotingClosed` · `ProposalNotApproved` · `ProposalAlreadyExecuted` · `ReceiptRequired` · `InsufficientVaultFunds` · plus validation errors `InvalidText`, `InvalidBps`, `AliquotOverflow`, `InvalidAmount`, `InvalidDeadline`, `InvalidVendor`, `MathOverflow`, and `BudgetChangeRequiresVote` (budget governance).
+`Unauthorized` · `BudgetCapExceeded` · `PettyCashCapExceeded` · `AlreadyPaidThisPeriod` · `AlreadyVoted` · `VotingClosed` · `ProposalNotApproved` · `ProposalAlreadyExecuted` · `ReceiptRequired` · `InsufficientVaultFunds` · plus validation errors `InvalidText`, `InvalidBps`, `AliquotOverflow`, `InvalidAmount`, `InvalidDeadline`, `InvalidVendor`, `MathOverflow`, `BudgetChangeRequiresVote` (budget governance) and `VotingStillOpen` (vote refunds).
 
 The frontend maps each one to a friendly Spanish message, e.g. *"Este gasto supera el presupuesto de Vigilancia para este mes."*
 
-### Tests — 26 passing ([`tests/cuentas-claras.ts`](tests/cuentas-claras.ts))
+### Tests — 29 passing ([`tests/cuentas-claras.ts`](tests/cuentas-claras.ts))
 
 | Area | What is proven |
 |---|---|
@@ -147,6 +148,7 @@ The frontend maps each one to a friendly Spanish message, e.g. *"Este gasto supe
 | New period | `advance_period` resets petty cash and category counters · spending more than the vault holds fails (`InsufficientVaultFunds`) · a unit can pay again in the new month |
 | Proposals | Double vote fails (`AlreadyVoted`) · not enough votes → `ProposalNotApproved` · majority-approved proposal pays the vendor from the reserve · wrong vault or a token account not owned by the voted vendor (e.g. the admin's) is rejected · cannot execute twice · voting closes at the deadline · a rejected proposal (quorum reached, yes ≤ no) cannot execute |
 | Budget governance | After setup the admin cannot change caps directly (`BudgetChangeRequiresVote`) · a cap increase applies only after a majority approves, updating `monthly_budget` · a new category can be created by vote · the petty-cash cap changes only by vote (and only through its own instruction) · a rejected budget change is never applied · double vote / double execution fail |
+| Vote deposit refund | A vote cannot be closed while voting is open (`VotingStillOpen`) · the refund can only go to the unit owner · after execution the full rent deposit returns to the voter and the proposal keeps its count |
 
 ---
 
@@ -246,12 +248,12 @@ npm run dev                  # http://localhost:3000
 
 ```
 programs/cuentas-claras/src/   Anchor program
-  lib.rs                       entrypoints (14 instructions)
+  lib.rs                       entrypoints (15 instructions)
   state.rs                     accounts (Community, Unit, BudgetCategory, Expense, Proposal, VoteRecord)
   error.rs                     custom errors
   utils.rs                     bps math, PDA-signed vault transfer
   instructions/*.rs            one file per instruction
-tests/cuentas-claras.ts        26 Anchor tests
+tests/cuentas-claras.ts        29 Anchor tests
 scripts/seed.ts                demo building on devnet
 app/                           Next.js frontend
   src/app/                     routes: / (Recibo), /vecino, /admin

@@ -38,7 +38,7 @@ https://explorer.solana.com/address/HEv5VLoD82FP3GDVFaK8cfVMCSA6KNBbCTa1VBSxQ4ym
 >
 > The web app has three views. "Recibo del mes" is a public, mobile-first monthly statement anyone can open without a wallet: balances, who paid and who is late, spending bars against each cap, every expense with "Ver factura" and Solana Explorer links, and open proposals. "Vecino" lets a resident pay the fee with Phantom and vote. "Administración" registers expenses and shows the program's rejection in plain Spanish when a payment would exceed the budget.
 >
-> Built solo during the hackathon with Anchor 1.2.2, Next.js and a mock USDC mint on devnet. Fourteen instructions, eighteen custom errors and 26 passing tests covering fee splits, cap enforcement, budget votes, double payments, double voting and vendor checks.
+> Built solo during the hackathon with Anchor 1.2.2, Next.js and a mock USDC mint on devnet. Fifteen instructions, nineteen custom errors and 29 passing tests covering fee splits, cap enforcement, budget votes, double payments, double voting and vendor checks.
 
 **Tech stack**
 Solana (devnet) · Anchor 1.2.2 (Rust) · SPL Token (mock USDC, 6 decimals) · Next.js (App Router) · React · TypeScript · Tailwind CSS · Solana Wallet Adapter (Phantom) · Anchor TS client · Vercel

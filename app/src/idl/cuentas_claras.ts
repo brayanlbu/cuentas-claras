@@ -111,6 +111,54 @@ export type CuentasClaras = {
       "args": []
     },
     {
+      "name": "closeVoteRecord",
+      "docs": [
+        "Refunds a vote's rent deposit to the unit owner once the proposal is",
+        "executed or voting has ended. Callable by anyone."
+      ],
+      "discriminator": [
+        41,
+        137,
+        198,
+        76,
+        80,
+        223,
+        157,
+        10
+      ],
+      "accounts": [
+        {
+          "name": "closer",
+          "docs": [
+            "Anyone can close a finished vote (e.g. the admin cleaning up); the rent",
+            "deposit always goes back to the unit owner who paid it."
+          ],
+          "signer": true
+        },
+        {
+          "name": "unit"
+        },
+        {
+          "name": "proposal",
+          "docs": [
+            "Owner and discriminator are checked in the handler."
+          ]
+        },
+        {
+          "name": "voteRecord",
+          "writable": true
+        },
+        {
+          "name": "owner",
+          "docs": [
+            "Receives the refunded deposit: must be the unit owner."
+          ],
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "createBudgetProposal",
       "docs": [
         "Budget changes after setup must be voted: set a category cap",
@@ -1293,6 +1341,11 @@ export type CuentasClaras = {
       "code": 6017,
       "name": "budgetChangeRequiresVote",
       "msg": "Once the building has units, budget changes must be approved by residents"
+    },
+    {
+      "code": 6018,
+      "name": "votingStillOpen",
+      "msg": "Votes can only be closed once the proposal is executed or its voting has ended"
     }
   ],
   "types": [

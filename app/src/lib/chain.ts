@@ -575,3 +575,22 @@ export async function advancePeriod(ctx: ChainContext): Promise<TxResult> {
 export async function getCommunity(): Promise<Community> {
   return fetchCommunity(programFor());
 }
+
+/** close_vote_record: refunds the vote's rent deposit to the unit owner (voting must be over). */
+export async function closeVoteRecord(ctx: ChainContext, proposal: Address, unit: Address): Promise<TxResult> {
+  const { program, signer } = writer(ctx);
+  const proposalKey = new PublicKey(proposal);
+  const unitKey = new PublicKey(unit);
+  const u = await program.account.unit.fetch(unitKey);
+  const signature = await program.methods
+    .closeVoteRecord()
+    .accountsPartial({
+      closer: signer,
+      unit: unitKey,
+      proposal: proposalKey,
+      voteRecord: votePda(proposalKey, unitKey),
+      owner: u.owner,
+    })
+    .rpc();
+  return { signature };
+}

@@ -3,12 +3,12 @@
 import { useEffect, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useActionContext, useNow, useSnapshot } from "@/lib/hooks";
-import { getUnitByOwner, getUnitPaymentHistory, getUnitVotes, getUnits, onDataChange, payFee, vote, voteBudget } from "@/lib/data";
+import { closeVoteRecord, getUnitByOwner, getUnitPaymentHistory, getUnitVotes, getUnits, onDataChange, payFee, vote, voteBudget, VOTE_DEPOSIT_SOL } from "@/lib/data";
 import { bpsToPercent, computeFee, formatUsdc, periodLabel } from "@/lib/format";
 import { friendlyError } from "@/lib/errors";
 import { CURRENCY_LABEL, USE_MOCK } from "@/lib/config";
 import type { FeePayment, Unit } from "@/lib/types";
-import ProposalCard, { BudgetProposalCard } from "./ProposalCard";
+import ProposalCard, { BudgetProposalCard, budgetProposalTitle } from "./ProposalCard";
 import WalletButton from "./WalletButton";
 import { useToast } from "./Toast";
 import { Badge, Button, Card, EmptyState, SectionTitle, Skeleton, Spinner } from "./ui";
@@ -104,6 +104,11 @@ export default function VecinoView() {
   const paid = unit.lastPaidPeriod === c.currentPeriod;
   const open = data.proposals.filter((p) => !p.executed);
   const openBudget = data.budgetProposals.filter((p) => !p.executed);
+  // Votes on finished proposals still hold a rent deposit that can be refunded.
+  const refundable = [
+    ...data.proposals.map((p) => ({ address: p.address, title: p.description, executed: p.executed, deadline: p.deadline })),
+    ...data.budgetProposals.map((p) => ({ address: p.address, title: `Presupuesto: ${budgetProposalTitle(p)}`, executed: p.executed, deadline: p.deadline })),
+  ].filter((p) => votes[p.address] !== undefined && (p.executed || now > p.deadline));
 
   /** My previous vote, "closed" badge, or Aprobar / Rechazar buttons. */
   function voteControls(address: string, deadline: number, cast: (approve: boolean) => Promise<{ signature: string }>) {
@@ -217,6 +222,34 @@ export default function VecinoView() {
           </div>
         )}
       </Card>
+
+      {refundable.length > 0 && (
+        <Card className="p-4 sm:p-5">
+          <SectionTitle
+            title="Recupera el depósito de tus votos"
+            subtitle={`Cada voto guarda un depósito de ${VOTE_DEPOSIT_SOL} SOL en Solana. Al terminar la votación, te lo devolvemos.`}
+          />
+          <ul className="divide-y divide-slate-100">
+            {refundable.map((p) => (
+              <li key={p.address} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
+                <span className="font-medium text-slate-800">
+                  {p.title}
+                  <span className="ml-2 text-xs font-normal text-slate-500">{p.executed ? "ejecutada" : "votación cerrada"}</span>
+                </span>
+                <Button
+                  variant="secondary"
+                  disabled={!!busy}
+                  onClick={() =>
+                    run(`refund-${p.address}`, () => closeVoteRecord(ctx, p.address, unit.address, mockSigner), "Depósito devuelto a tu wallet")
+                  }
+                >
+                  {busy === `refund-${p.address}` && <Spinner />} Recuperar {VOTE_DEPOSIT_SOL} SOL
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       <Card className="p-4 sm:p-5">
         <SectionTitle title="Mis pagos" />
