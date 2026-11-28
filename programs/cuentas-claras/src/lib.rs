@@ -109,4 +109,10 @@ pub mod cuentas_claras {
     pub fn execute_petty_cash_proposal(ctx: Context<ExecutePettyCashProposal>) -> Result<()> {
         instructions::budget_proposal::execute_petty_cash_handler(ctx)
     }
+
+    /// Refunds a vote's rent deposit to the unit owner once the proposal is
+    /// executed or voting has ended. Callable by anyone.
+    pub fn close_vote_record(ctx: Context<CloseVoteRecord>) -> Result<()> {
+        instructions::close_vote_record::handler(ctx)
+    }
 }

@@ -424,6 +424,9 @@ describe("cuentas-claras", () => {
     });
   });
 
+  let approvedProposal: PublicKey;
+  let openBudgetProposal: PublicKey;
+
   describe("proposals", () => {
     let approved: PublicKey;
 
@@ -447,6 +450,7 @@ describe("cuentas-claras", () => {
       await expectError(() => execute(approved, reserveVault, adminToken), "InvalidVendor");
 
       await execute(approved, reserveVault);
+      approvedProposal = approved;
       expect(await balance(reserveVault)).to.equal(reserveBefore - 50 * USDC);
       expect(await balance(vendorToken)).to.equal(vendorBefore + 50 * USDC);
 
@@ -519,11 +523,47 @@ describe("cuentas-claras", () => {
 
     it("a rejected budget change is never applied", async () => {
       const bp = await createBudgetProposal("Vigilancia", false, 5_000);
+      openBudgetProposal = bp;
       await voteBudget(bp, 0, false);
       await voteBudget(bp, 1, false);
       await expectError(() => executeBudget(bp, "Vigilancia"), "ProposalNotApproved");
       const cat = await program.account.budgetCategory.fetch(vigilancia);
       expect(cat.monthlyCap.toNumber()).to.equal(400 * USDC);
+    });
+  });
+
+  describe("vote deposit refund", () => {
+    const closeVote = (proposal: PublicKey, i: number, owner = residents[i].publicKey) =>
+      program.methods
+        .closeVoteRecord()
+        .accountsPartial({
+          closer: admin.publicKey, // anyone can close; the refund goes to the unit owner
+          unit: units[i],
+          proposal,
+          voteRecord: pda(Buffer.from("vote"), proposal.toBuffer(), units[i].toBuffer()),
+          owner,
+        })
+        .rpc();
+
+    it("cannot close a vote while voting is still open", async () => {
+      await expectError(() => closeVote(openBudgetProposal, 0), "VotingStillOpen");
+    });
+
+    it("the refund can only go to the unit owner", async () => {
+      await expectError(() => closeVote(approvedProposal, 0, admin.publicKey), "Unauthorized");
+    });
+
+    it("returns the rent deposit to the voter after execution", async () => {
+      const voteRecord = pda(Buffer.from("vote"), approvedProposal.toBuffer(), units[0].toBuffer());
+      const rent = await conn.getBalance(voteRecord);
+      expect(rent).to.be.greaterThan(0);
+      const before = await conn.getBalance(residents[0].publicKey);
+      await closeVote(approvedProposal, 0);
+      expect(await conn.getBalance(residents[0].publicKey)).to.equal(before + rent);
+      expect(await conn.getAccountInfo(voteRecord)).to.equal(null);
+      // The proposal keeps its vote count.
+      const p = await program.account.proposal.fetch(approvedProposal);
+      expect(p.yesVotes).to.equal(2);
     });
   });
 });

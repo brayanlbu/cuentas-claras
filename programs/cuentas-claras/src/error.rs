@@ -38,4 +38,6 @@ pub enum CuentasError {
     MathOverflow,
     #[msg("Once the building has units, budget changes must be approved by residents")]
     BudgetChangeRequiresVote,
+    #[msg("Votes can only be closed once the proposal is executed or its voting has ended")]
+    VotingStillOpen,
 }
