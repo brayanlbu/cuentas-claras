@@ -111,6 +111,127 @@ export type CuentasClaras = {
       "args": []
     },
     {
+      "name": "createBudgetProposal",
+      "docs": [
+        "Budget changes after setup must be voted: set a category cap",
+        "(creating it if new) or, with `is_petty_cash`, the petty cash cap."
+      ],
+      "discriminator": [
+        79,
+        191,
+        116,
+        188,
+        170,
+        140,
+        237,
+        156
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "community"
+          ]
+        },
+        {
+          "name": "community",
+          "writable": true
+        },
+        {
+          "name": "category",
+          "docs": [
+            "Only read to show the current cap to voters."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  97,
+                  116,
+                  101,
+                  103,
+                  111,
+                  114,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "community"
+              },
+              {
+                "kind": "arg",
+                "path": "categoryName"
+              }
+            ]
+          }
+        },
+        {
+          "name": "budgetProposal",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  117,
+                  100,
+                  103,
+                  101,
+                  116,
+                  95,
+                  112,
+                  114,
+                  111,
+                  112,
+                  111,
+                  115,
+                  97,
+                  108
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "community"
+              },
+              {
+                "kind": "account",
+                "path": "community.proposalCount",
+                "account": "community"
+              }
+            ]
+          }
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "categoryName",
+          "type": "string"
+        },
+        {
+          "name": "isPettyCash",
+          "type": "bool"
+        },
+        {
+          "name": "newCap",
+          "type": "u64"
+        },
+        {
+          "name": "deadline",
+          "type": "i64"
+        }
+      ]
+    },
+    {
       "name": "createCommunity",
       "discriminator": [
         203,
@@ -328,6 +449,100 @@ export type CuentasClaras = {
           }
         }
       ]
+    },
+    {
+      "name": "executeBudgetProposal",
+      "discriminator": [
+        75,
+        213,
+        122,
+        235,
+        235,
+        159,
+        54,
+        60
+      ],
+      "accounts": [
+        {
+          "name": "executor",
+          "docs": [
+            "Anyone can execute an approved change; they pay rent if the category is new."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "community",
+          "writable": true
+        },
+        {
+          "name": "budgetProposal",
+          "writable": true
+        },
+        {
+          "name": "category",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  97,
+                  116,
+                  101,
+                  103,
+                  111,
+                  114,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "community"
+              },
+              {
+                "kind": "account",
+                "path": "budgetProposal.categoryName",
+                "account": "budgetProposal"
+              }
+            ]
+          }
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "executePettyCashProposal",
+      "discriminator": [
+        91,
+        255,
+        157,
+        75,
+        3,
+        173,
+        203,
+        160
+      ],
+      "accounts": [
+        {
+          "name": "executor",
+          "signer": true
+        },
+        {
+          "name": "community",
+          "writable": true
+        },
+        {
+          "name": "budgetProposal",
+          "writable": true
+        }
+      ],
+      "args": []
     },
     {
       "name": "executeProposal",
@@ -810,6 +1025,74 @@ export type CuentasClaras = {
           "type": "bool"
         }
       ]
+    },
+    {
+      "name": "voteBudget",
+      "discriminator": [
+        248,
+        122,
+        131,
+        114,
+        104,
+        134,
+        3,
+        139
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "unit"
+          ]
+        },
+        {
+          "name": "community"
+        },
+        {
+          "name": "unit"
+        },
+        {
+          "name": "budgetProposal",
+          "writable": true
+        },
+        {
+          "name": "voteRecord",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  111,
+                  116,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "budgetProposal"
+              },
+              {
+                "kind": "account",
+                "path": "unit"
+              }
+            ]
+          }
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "approve",
+          "type": "bool"
+        }
+      ]
     }
   ],
   "accounts": [
@@ -824,6 +1107,19 @@ export type CuentasClaras = {
         74,
         206,
         222
+      ]
+    },
+    {
+      "name": "budgetProposal",
+      "discriminator": [
+        131,
+        177,
+        213,
+        167,
+        134,
+        58,
+        22,
+        18
       ]
     },
     {
@@ -992,6 +1288,11 @@ export type CuentasClaras = {
       "code": 6016,
       "name": "mathOverflow",
       "msg": "Arithmetic overflow"
+    },
+    {
+      "code": 6017,
+      "name": "budgetChangeRequiresVote",
+      "msg": "Once the building has units, budget changes must be approved by residents"
     }
   ],
   "types": [
@@ -1029,6 +1330,66 @@ export type CuentasClaras = {
           {
             "name": "bump",
             "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budgetProposal",
+      "docs": [
+        "A change to the budget rules voted by residents: set a category's monthly cap",
+        "(creating the category if needed) or change the petty cash cap.",
+        "PDA: [\"budget_proposal\", community, index_le]. Shares `community.proposal_count`",
+        "with payment proposals, so indexes are unique across both kinds."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "community",
+            "type": "pubkey"
+          },
+          {
+            "name": "categoryName",
+            "docs": [
+              "Category to create/update. Ignored when `is_petty_cash` is true."
+            ],
+            "type": "string"
+          },
+          {
+            "name": "isPettyCash",
+            "type": "bool"
+          },
+          {
+            "name": "newCap",
+            "type": "u64"
+          },
+          {
+            "name": "oldCap",
+            "docs": [
+              "Cap at proposal time (0 for a new category), shown to voters."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "yesVotes",
+            "type": "u16"
+          },
+          {
+            "name": "noVotes",
+            "type": "u16"
+          },
+          {
+            "name": "deadline",
+            "type": "i64"
+          },
+          {
+            "name": "executed",
+            "type": "bool"
+          },
+          {
+            "name": "index",
+            "type": "u32"
           }
         ]
       }
@@ -1343,7 +1704,8 @@ export type CuentasClaras = {
     {
       "name": "voteRecord",
       "docs": [
-        "One per (proposal, unit). PDA: [\"vote\", proposal, unit]."
+        "One per (proposal, unit). PDA: [\"vote\", proposal, unit]. Works for both",
+        "payment proposals and budget proposals."
       ],
       "type": {
         "kind": "struct",

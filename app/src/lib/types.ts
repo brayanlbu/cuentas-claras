@@ -89,6 +89,26 @@ export interface Proposal {
   index: number;
 }
 
+/**
+ * A budget change voted by residents (BudgetProposal account): set a category's monthly cap
+ * (creating the category when oldCap is 0) or change the petty cash cap.
+ * PDA: ["budget_proposal", community, index_le]. `index` shares community.proposalCount with Proposal.
+ */
+export interface BudgetProposal {
+  address: Address;
+  /** Category to create/update ("" when isPettyCash). */
+  categoryName: string;
+  isPettyCash: boolean;
+  newCap: number;
+  /** Cap when the proposal was created (0 = new category). */
+  oldCap: number;
+  yesVotes: number;
+  noVotes: number;
+  deadline: number;
+  executed: boolean;
+  index: number;
+}
+
 /** A category plus the amount spent in the period being viewed (derived from Expense accounts). */
 export interface CategorySpend extends BudgetCategory {
   spentInPeriod: number;
@@ -107,6 +127,8 @@ export interface CommunitySnapshot {
   expenses: Expense[];
   /** All proposals (open and executed), newest first. */
   proposals: Proposal[];
+  /** All budget change proposals (open and executed), newest first. */
+  budgetProposals: BudgetProposal[];
 }
 
 export interface FeeBreakdown {
