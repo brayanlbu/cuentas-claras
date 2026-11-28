@@ -285,6 +285,31 @@ async function main() {
     log(`${label} voted yes`);
   }
 
+  // --- Budget proposal: raise Vigilancia to $450 (1 yes vote) -----------------------
+  const budgetProposalPda = (i: number) =>
+    pda(Buffer.from("budget_proposal"), community.toBuffer(), new BN(i).toArrayLike(Buffer, "le", 4));
+  c = await fetchCommunity();
+  const budgetProposal = budgetProposalPda(1);
+  if (c.proposalCount === 1) {
+    await program.methods
+      .createBudgetProposal("Vigilancia", false, usdc(450), new BN(Math.floor(Date.now() / 1000) + 5 * 24 * 3600))
+      .accountsPartial({ admin: admin.publicKey, community, category: categoryPda("Vigilancia"), budgetProposal })
+      .rpc();
+    log('Budget proposal "Vigilancia $400 → $450"');
+  }
+  {
+    const kp = residents.get("Apto 1A")!;
+    const voteRecord = pda(Buffer.from("vote"), budgetProposal.toBuffer(), unitPda("Apto 1A").toBuffer());
+    if ((await exists(budgetProposal)) && !(await exists(voteRecord))) {
+      await program.methods
+        .voteBudget(true)
+        .accountsPartial({ owner: kp.publicKey, community, unit: unitPda("Apto 1A"), budgetProposal, voteRecord })
+        .signers([kp])
+        .rpc();
+      log("Apto 1A voted yes on the budget proposal");
+    }
+  }
+
   // --- Output ----------------------------------------------------------------------
   c = await fetchCommunity();
   const vault = async (k: PublicKey) => Number((await getAccount(conn, k)).amount) / USDC;

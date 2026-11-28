@@ -17,6 +17,7 @@ import { COMMUNITY_ADDRESS, RPC_URL } from "./config";
 import type {
   Address,
   BudgetCategory,
+  BudgetProposal,
   Community,
   CommunitySnapshot,
   Expense,
@@ -69,6 +70,8 @@ const expensePda = (community: PublicKey, index: number) =>
   pda([Buffer.from("expense"), community.toBuffer(), le(index, 8)]);
 const proposalPda = (community: PublicKey, index: number) =>
   pda([Buffer.from("proposal"), community.toBuffer(), le(index, 4)]);
+const budgetProposalPda = (community: PublicKey, index: number) =>
+  pda([Buffer.from("budget_proposal"), community.toBuffer(), le(index, 4)]);
 const unitPda = (community: PublicKey, label: string) =>
   pda([Buffer.from("unit"), community.toBuffer(), Buffer.from(label)]);
 const categoryPda = (community: PublicKey, name: string) =>
@@ -162,6 +165,19 @@ const toProposal = (address: PublicKey, a: Raw): Proposal => ({
   index: a.index,
 });
 
+const toBudgetProposal = (address: PublicKey, a: Raw): BudgetProposal => ({
+  address: address.toBase58(),
+  categoryName: a.categoryName,
+  isPettyCash: a.isPettyCash,
+  newCap: num(a.newCap),
+  oldCap: num(a.oldCap),
+  yesVotes: a.yesVotes,
+  noVotes: a.noVotes,
+  deadline: num(a.deadline),
+  executed: a.executed,
+  index: a.index,
+});
+
 async function tokenBalance(connection: Connection, account: PublicKey): Promise<number> {
   const b = await connection.getTokenAccountBalance(account);
   return Number(b.value.amount);
@@ -185,12 +201,13 @@ async function fetchCommunity(program: Program<CuentasClaras>): Promise<Communit
 export async function getCommunitySnapshot(period?: number): Promise<CommunitySnapshot> {
   const program = programFor();
   const key = communityKey();
-  const [community, units, categories, expenses, proposals] = await Promise.all([
+  const [community, units, categories, expenses, proposals, budgetProposals] = await Promise.all([
     fetchCommunity(program),
     program.account.unit.all(byCommunity(key)),
     program.account.budgetCategory.all(byCommunity(key)),
     program.account.expense.all(byCommunity(key)),
     program.account.proposal.all(byCommunity(key)),
+    program.account.budgetProposal.all(byCommunity(key)),
   ]);
   const p = Math.min(Math.max(period ?? community.currentPeriod, 1), community.currentPeriod);
   const periodExpenses = expenses
@@ -215,6 +232,9 @@ export async function getCommunitySnapshot(period?: number): Promise<CommunitySn
       .reduce((sum, e) => sum + e.amount, 0),
     expenses: periodExpenses,
     proposals: proposals.map((x) => toProposal(x.publicKey, x.account)).sort((a, b) => b.index - a.index),
+    budgetProposals: budgetProposals
+      .map((x) => toBudgetProposal(x.publicKey, x.account))
+      .sort((a, b) => b.index - a.index),
   };
 }
 
@@ -235,14 +255,20 @@ export async function getUnitByOwner(owner: Address): Promise<Unit | null> {
 
 export async function getUnitVotes(unit: Address): Promise<Record<Address, boolean>> {
   const program = programFor();
-  const proposals = await program.account.proposal.all(byCommunity(communityKey()));
+  const key = communityKey();
+  // Payment and budget proposals use the same VoteRecord PDA scheme ["vote", proposal, unit].
+  const [proposals, budgetProposals] = await Promise.all([
+    program.account.proposal.all(byCommunity(key)),
+    program.account.budgetProposal.all(byCommunity(key)),
+  ]);
+  const keys = [...proposals, ...budgetProposals].map((p) => p.publicKey);
   const unitKey = new PublicKey(unit);
-  const records = await program.account.voteRecord.fetchMultiple(
-    proposals.map((p) => votePda(p.publicKey, unitKey))
-  );
+  const records = keys.length
+    ? await program.account.voteRecord.fetchMultiple(keys.map((k) => votePda(k, unitKey)))
+    : [];
   const out: Record<Address, boolean> = {};
   records.forEach((r, i) => {
-    if (r) out[proposals[i].publicKey.toBase58()] = r.approve;
+    if (r) out[keys[i].toBase58()] = r.approve;
   });
   return out;
 }
@@ -418,6 +444,65 @@ export async function executeProposal(ctx: ChainContext, proposal: Address): Pro
     })
     .preInstructions([ix])
     .rpc();
+  return { signature };
+}
+
+export async function createBudgetProposal(
+  ctx: ChainContext,
+  input: { categoryName: string; isPettyCash: boolean; newCap: number; deadline: number }
+): Promise<TxResult> {
+  const { program, signer } = writer(ctx);
+  const { key, c } = await communityAccount(program);
+  const name = input.isPettyCash ? "" : input.categoryName;
+  const signature = await program.methods
+    .createBudgetProposal(name, input.isPettyCash, new BN(input.newCap), new BN(input.deadline))
+    .accountsPartial({
+      admin: signer,
+      community: key,
+      category: categoryPda(key, name),
+      budgetProposal: budgetProposalPda(key, c.proposalCount),
+    })
+    .rpc();
+  return { signature };
+}
+
+export async function voteBudget(ctx: ChainContext, budgetProposal: Address, unit: Address, approve: boolean): Promise<TxResult> {
+  const { program, signer } = writer(ctx);
+  const proposalKey = new PublicKey(budgetProposal);
+  const unitKey = new PublicKey(unit);
+  const signature = await program.methods
+    .voteBudget(approve)
+    .accountsPartial({
+      owner: signer,
+      community: communityKey(),
+      unit: unitKey,
+      budgetProposal: proposalKey,
+      voteRecord: votePda(proposalKey, unitKey),
+    })
+    .rpc();
+  return { signature };
+}
+
+/** Applies an approved budget change (category cap or petty cash cap). Anyone can call it. */
+export async function executeBudgetProposal(ctx: ChainContext, budgetProposal: Address): Promise<TxResult> {
+  const { program, signer } = writer(ctx);
+  const key = communityKey();
+  const proposalKey = new PublicKey(budgetProposal);
+  const p = await program.account.budgetProposal.fetch(proposalKey);
+  const signature = p.isPettyCash
+    ? await program.methods
+        .executePettyCashProposal()
+        .accountsPartial({ executor: signer, community: key, budgetProposal: proposalKey })
+        .rpc()
+    : await program.methods
+        .executeBudgetProposal()
+        .accountsPartial({
+          executor: signer,
+          community: key,
+          budgetProposal: proposalKey,
+          category: categoryPda(key, p.categoryName),
+        })
+        .rpc();
   return { signature };
 }
 

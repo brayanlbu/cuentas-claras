@@ -21,6 +21,7 @@ export const PROGRAM_ERRORS = [
   "InvalidDeadline",
   "InvalidVendor",
   "MathOverflow",
+  "BudgetChangeRequiresVote",
 ] as const;
 
 export type ProgramErrorName = (typeof PROGRAM_ERRORS)[number];
@@ -68,6 +69,8 @@ export function friendlyMessage(name: ProgramErrorName, ctx: ErrorContext = {}):
       return "La cuenta del proveedor no es válida para USDC (devnet).";
     case "MathOverflow":
       return "El monto es demasiado grande.";
+    case "BudgetChangeRequiresVote":
+      return "Los cambios de presupuesto ahora se aprueban por votación de los vecinos. Crea una propuesta de presupuesto.";
   }
 }
 

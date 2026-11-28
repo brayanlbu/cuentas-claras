@@ -3,12 +3,12 @@
 import { useEffect, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useActionContext, useNow, useSnapshot } from "@/lib/hooks";
-import { getUnitByOwner, getUnitPaymentHistory, getUnitVotes, getUnits, onDataChange, payFee, vote } from "@/lib/data";
+import { getUnitByOwner, getUnitPaymentHistory, getUnitVotes, getUnits, onDataChange, payFee, vote, voteBudget } from "@/lib/data";
 import { bpsToPercent, computeFee, formatUsdc, periodLabel } from "@/lib/format";
 import { friendlyError } from "@/lib/errors";
 import { CURRENCY_LABEL, USE_MOCK } from "@/lib/config";
 import type { FeePayment, Unit } from "@/lib/types";
-import ProposalCard from "./ProposalCard";
+import ProposalCard, { BudgetProposalCard } from "./ProposalCard";
 import WalletButton from "./WalletButton";
 import { useToast } from "./Toast";
 import { Badge, Button, Card, EmptyState, SectionTitle, Skeleton, Spinner } from "./ui";
@@ -103,6 +103,35 @@ export default function VecinoView() {
   const fee = computeFee(c, unit);
   const paid = unit.lastPaidPeriod === c.currentPeriod;
   const open = data.proposals.filter((p) => !p.executed);
+  const openBudget = data.budgetProposals.filter((p) => !p.executed);
+
+  /** My previous vote, "closed" badge, or Aprobar / Rechazar buttons. */
+  function voteControls(address: string, deadline: number, cast: (approve: boolean) => Promise<{ signature: string }>) {
+    const myVote = votes[address];
+    if (myVote !== undefined) {
+      return <Badge tone={myVote ? "emerald" : "red"}>{myVote ? "Votaste a favor" : "Votaste en contra"}</Badge>;
+    }
+    if (now > deadline) return <Badge>Votación cerrada</Badge>;
+    return (
+      <>
+        <Button
+          className="flex-1 sm:flex-none"
+          disabled={!!busy}
+          onClick={() => run(`yes-${address}`, () => cast(true), "Voto registrado: a favor")}
+        >
+          {busy === `yes-${address}` && <Spinner />} Aprobar
+        </Button>
+        <Button
+          variant="danger"
+          className="flex-1 sm:flex-none"
+          disabled={!!busy}
+          onClick={() => run(`no-${address}`, () => cast(false), "Voto registrado: en contra")}
+        >
+          {busy === `no-${address}` && <Spinner />} Rechazar
+        </Button>
+      </>
+    );
+  }
 
   return (
     <div className="space-y-5">
@@ -170,42 +199,21 @@ export default function VecinoView() {
       </div>
 
       <Card className="p-4 sm:p-5">
-        <SectionTitle title="Propuestas abiertas" subtitle="Tu apartamento tiene un voto por propuesta" />
-        {open.length === 0 ? (
+        <SectionTitle title="Propuestas abiertas" subtitle="Gastos extraordinarios y cambios de presupuesto · un voto por apartamento" />
+        {open.length === 0 && openBudget.length === 0 ? (
           <EmptyState icon="🗳️" title="No hay propuestas abiertas" />
         ) : (
           <div className="space-y-3">
-            {open.map((p) => {
-              const myVote = votes[p.address];
-              const closed = now > p.deadline;
-              return (
-                <ProposalCard key={p.address} proposal={p} unitCount={c.unitCount} now={now}>
-                  {myVote !== undefined ? (
-                    <Badge tone={myVote ? "emerald" : "red"}>{myVote ? "Votaste a favor" : "Votaste en contra"}</Badge>
-                  ) : closed ? (
-                    <Badge>Votación cerrada</Badge>
-                  ) : (
-                    <>
-                      <Button
-                        className="flex-1 sm:flex-none"
-                        disabled={!!busy}
-                        onClick={() => run(`yes-${p.address}`, () => vote(ctx, p.address, unit.address, true, mockSigner), "Voto registrado: a favor")}
-                      >
-                        {busy === `yes-${p.address}` && <Spinner />} Aprobar
-                      </Button>
-                      <Button
-                        variant="danger"
-                        className="flex-1 sm:flex-none"
-                        disabled={!!busy}
-                        onClick={() => run(`no-${p.address}`, () => vote(ctx, p.address, unit.address, false, mockSigner), "Voto registrado: en contra")}
-                      >
-                        {busy === `no-${p.address}` && <Spinner />} Rechazar
-                      </Button>
-                    </>
-                  )}
-                </ProposalCard>
-              );
-            })}
+            {open.map((p) => (
+              <ProposalCard key={p.address} proposal={p} unitCount={c.unitCount} now={now}>
+                {voteControls(p.address, p.deadline, (approve) => vote(ctx, p.address, unit.address, approve, mockSigner))}
+              </ProposalCard>
+            ))}
+            {openBudget.map((p) => (
+              <BudgetProposalCard key={p.address} proposal={p} unitCount={c.unitCount} quorumBps={c.quorumBps} now={now}>
+                {voteControls(p.address, p.deadline, (approve) => voteBudget(ctx, p.address, unit.address, approve, mockSigner))}
+              </BudgetProposalCard>
+            ))}
           </div>
         )}
       </Card>

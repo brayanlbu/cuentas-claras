@@ -17,6 +17,7 @@ import { mockKey } from "./mockKeys";
 import { buildMockState, MOCK_ADMIN, type MockState } from "./mock";
 import type {
   Address,
+  BudgetProposal,
   CommunitySnapshot,
   FeePayment,
   Proposal,
@@ -100,6 +101,7 @@ export async function getCommunitySnapshot(period?: number): Promise<CommunitySn
     pettyCashSpentInPeriod: expenses.filter((e) => e.kind === "PettyCash").reduce((sum, e) => sum + e.amount, 0),
     expenses,
     proposals: [...s.proposals].reverse(),
+    budgetProposals: [...s.budgetProposals].reverse(),
   });
 }
 
@@ -236,21 +238,30 @@ export interface SetCategoryInput {
   name: string;
   monthlyCap: number;
 }
-/** Creates the category or updates its cap (PDA by name). Keeps community.monthlyBudget in sync. */
+/** Mock: sets a category cap (creating it if new) and keeps community.monthlyBudget in sync. */
+function applyCategoryCap(name: string, monthlyCap: number) {
+  const s = db();
+  const existing = s.categories.find((c) => c.name === name);
+  if (existing) {
+    s.community.monthlyBudget += monthlyCap - existing.monthlyCap;
+    existing.monthlyCap = monthlyCap;
+  } else {
+    s.categories.push({ address: mockKey(300 + s.categories.length), name, monthlyCap, spentThisPeriod: 0, period: s.community.currentPeriod });
+    s.community.monthlyBudget += monthlyCap;
+    s.community.categoryCount++;
+  }
+}
+
+/**
+ * Creates the category or updates its cap (PDA by name). Only allowed while the community has
+ * no units (initial setup); afterwards it fails with BudgetChangeRequiresVote -> use createBudgetProposal.
+ */
 export async function setBudgetCategory(ctx: ActionContext, input: SetCategoryInput, mockSigner?: Address): Promise<TxResult> {
   if (!USE_MOCK) return chainWrite(() => chain.setBudgetCategory(ctx, input));
   // TODO(chain): program.methods.setBudgetCategory(name, new BN(monthlyCap)).accounts({ community, admin, category }).rpc();
   requireAdmin(ctx, mockSigner);
-  const s = db();
-  const existing = s.categories.find((c) => c.name === input.name);
-  if (existing) {
-    s.community.monthlyBudget += input.monthlyCap - existing.monthlyCap;
-    existing.monthlyCap = input.monthlyCap;
-  } else {
-    s.categories.push({ address: mockKey(300 + s.categories.length), name: input.name, monthlyCap: input.monthlyCap, spentThisPeriod: 0, period: s.community.currentPeriod });
-    s.community.monthlyBudget += input.monthlyCap;
-    s.community.categoryCount++;
-  }
+  if (db().community.unitCount > 0) throw programError("BudgetChangeRequiresVote");
+  applyCategoryCap(input.name, input.monthlyCap);
   return done();
 }
 
@@ -342,8 +353,8 @@ export async function createProposal(ctx: ActionContext, input: CreateProposalIn
   return done();
 }
 
-/** Mirrors execute_proposal's approval rule (quorum + majority after deadline, or absolute majority). */
-export function isProposalApproved(p: Proposal, unitCount: number, quorumBps: number, nowSeconds: number): boolean {
+/** Mirrors execute_proposal's approval rule (quorum + majority after deadline, or absolute majority). Also used for budget proposals. */
+export function isProposalApproved(p: Pick<Proposal, "yesVotes" | "noVotes" | "deadline">, unitCount: number, quorumBps: number, nowSeconds: number): boolean {
   const quorum = Math.ceil((unitCount * quorumBps) / 10000);
   const byQuorum = p.yesVotes + p.noVotes >= quorum && p.yesVotes > p.noVotes && nowSeconds > p.deadline;
   const byAbsolute = p.yesVotes > unitCount / 2;
@@ -366,6 +377,72 @@ export async function executeProposal(ctx: ActionContext, proposal: Address, moc
   else s.community.operatingBalance -= pr.amount;
   pr.executed = true;
   recordExpense("Extraordinary", null, { vendor: pr.vendor, amount: pr.amount, description: pr.description, receiptUri: pr.quoteUri });
+  return done();
+}
+
+export interface CreateBudgetProposalInput {
+  /** Category to create/update (ignored when isPettyCash). */
+  categoryName: string;
+  isPettyCash: boolean;
+  /** New monthly cap, base units. */
+  newCap: number;
+  /** unix seconds */
+  deadline: number;
+}
+/** create_budget_proposal: admin proposes a new category cap / new category / new petty cash cap. */
+export async function createBudgetProposal(ctx: ActionContext, input: CreateBudgetProposalInput, mockSigner?: Address): Promise<TxResult> {
+  if (!USE_MOCK) return chainWrite(() => chain.createBudgetProposal(ctx, input));
+  requireAdmin(ctx, mockSigner);
+  const name = input.isPettyCash ? "" : input.categoryName.trim();
+  if (!input.isPettyCash && (!name || name.length > 32)) throw programError("InvalidText");
+  if (input.deadline <= Date.now() / 1000) throw programError("InvalidDeadline");
+  const s = db();
+  const oldCap = input.isPettyCash ? s.community.pettyCashCap : (s.categories.find((c) => c.name === name)?.monthlyCap ?? 0);
+  const bp: BudgetProposal = {
+    address: mockKey(400 + s.community.proposalCount),
+    index: s.community.proposalCount,
+    categoryName: name,
+    isPettyCash: input.isPettyCash,
+    newCap: input.newCap,
+    oldCap,
+    yesVotes: 0,
+    noVotes: 0,
+    deadline: input.deadline,
+    executed: false,
+  };
+  s.budgetProposals.push(bp);
+  s.community.proposalCount++;
+  return done();
+}
+
+/** vote_budget: one vote per unit (VoteRecord PDA ["vote", budgetProposal, unit]), only before the deadline. */
+export async function voteBudget(ctx: ActionContext, budgetProposal: Address, unit: Address, approve: boolean, mockSigner?: Address): Promise<TxResult> {
+  if (!USE_MOCK) return chainWrite(() => chain.voteBudget(ctx, budgetProposal, unit, approve));
+  requireWallet(ctx, mockSigner);
+  await delay();
+  const s = db();
+  const bp = s.budgetProposals.find((x) => x.address === budgetProposal)!;
+  s.votes[budgetProposal] ??= {};
+  if (unit in s.votes[budgetProposal]) throw programError("AlreadyVoted");
+  if (bp.executed || Date.now() / 1000 > bp.deadline) throw programError("VotingClosed");
+  s.votes[budgetProposal][unit] = approve;
+  if (approve) bp.yesVotes++;
+  else bp.noVotes++;
+  return done();
+}
+
+/** execute_budget_proposal / execute_petty_cash_proposal: anyone can apply an approved budget change. */
+export async function executeBudgetProposal(ctx: ActionContext, budgetProposal: Address, mockSigner?: Address): Promise<TxResult> {
+  if (!USE_MOCK) return chainWrite(() => chain.executeBudgetProposal(ctx, budgetProposal));
+  requireWallet(ctx, mockSigner);
+  await delay();
+  const s = db();
+  const bp = s.budgetProposals.find((x) => x.address === budgetProposal)!;
+  if (bp.executed) throw programError("ProposalAlreadyExecuted");
+  if (!isProposalApproved(bp, s.community.unitCount, s.community.quorumBps, Date.now() / 1000)) throw programError("ProposalNotApproved");
+  if (bp.isPettyCash) s.community.pettyCashCap = bp.newCap;
+  else applyCategoryCap(bp.categoryName, bp.newCap);
+  bp.executed = true;
   return done();
 }
 

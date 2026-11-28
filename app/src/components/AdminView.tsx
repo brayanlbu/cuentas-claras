@@ -5,19 +5,21 @@ import { useWallet } from "@solana/wallet-adapter-react";
 import { PublicKey } from "@solana/web3.js";
 import { useActionContext, useNow, useSnapshot } from "@/lib/hooks";
 import {
-  addUnit, advancePeriod, createProposal, DEMO_ADMIN, executeProposal, isProposalApproved, setBudgetCategory, spendFromBudget, spendPettyCash,
+  addUnit, advancePeriod, createBudgetProposal, createProposal, DEMO_ADMIN, executeBudgetProposal, executeProposal, isProposalApproved,
+  setBudgetCategory, spendFromBudget, spendPettyCash,
 } from "@/lib/data";
 import { bpsToPercent, formatUsdc, parseUsdc, periodLabel, shortAddress } from "@/lib/format";
 import { friendlyError, type ErrorContext } from "@/lib/errors";
 import { USE_MOCK } from "@/lib/config";
 import { VENDOR_LABELS } from "@/lib/vendors";
 import type { CommunitySnapshot, ProposalSource, TxResult } from "@/lib/types";
-import ProposalCard from "./ProposalCard";
+import ProposalCard, { BudgetProposalCard, budgetProposalTitle } from "./ProposalCard";
 import WalletButton from "./WalletButton";
 import { useToast } from "./Toast";
 import { Badge, Button, Card, EmptyState, Field, inputClass, SectionTitle, Skeleton, Spinner } from "./ui";
 
 const PETTY = "__petty__";
+const NEW_CATEGORY = "__new__";
 
 function isPubkey(s: string): boolean {
   try {
@@ -104,7 +106,7 @@ function AdminPanel({ data, mockSigner }: { data: CommunitySnapshot; mockSigner?
       <div className="grid gap-5 lg:grid-cols-2">
         <ExpenseForm data={data} mockSigner={mockSigner} />
         <ProposalsAdmin data={data} mockSigner={mockSigner} />
-        <CategoryForm data={data} mockSigner={mockSigner} />
+        {c.unitCount === 0 ? <CategoryForm data={data} mockSigner={mockSigner} /> : <BudgetProposalForm data={data} mockSigner={mockSigner} />}
         <UnitForm data={data} mockSigner={mockSigner} />
         <AdvanceMonth data={data} mockSigner={mockSigner} />
       </div>
@@ -327,7 +329,7 @@ function CategoryForm({ data, mockSigner }: { data: CommunitySnapshot; mockSigne
   }
 
   return (
-    <FormCard title="Categorías de presupuesto" subtitle="Crear una categoría o cambiar su límite mensual" onSubmit={submit}>
+    <FormCard title="Categorías de presupuesto" subtitle="Configuración inicial: después de registrar apartamentos, los cambios se votan" onSubmit={submit}>
       <ul className="divide-y divide-slate-100 text-sm">
         {data.categories.map((x) => (
           <li key={x.address} className="flex justify-between py-2">
@@ -354,6 +356,126 @@ function CategoryForm({ data, mockSigner }: { data: CommunitySnapshot; mockSigne
       <Button type="submit" variant="secondary" className="w-full" disabled={busy === "cat"}>
         {busy === "cat" && <Spinner />} Guardar categoría
       </Button>
+    </FormCard>
+  );
+}
+
+/** Budget governance: once there are units, caps only change through a resident vote. */
+function BudgetProposalForm({ data, mockSigner }: { data: CommunitySnapshot; mockSigner?: string }) {
+  const ctx = useActionContext();
+  const now = useNow();
+  const { busy, errors, run, fail } = useRunner();
+  const c = data.community;
+  const [target, setTarget] = useState<string>(data.categories[0]?.address ?? NEW_CATEGORY);
+  const [newName, setNewName] = useState("");
+  const [cap, setCap] = useState("");
+  const [days, setDays] = useState("7");
+  const pending = data.budgetProposals.filter((p) => !p.executed);
+
+  const cat = data.categories.find((x) => x.address === target);
+  const isPetty = target === PETTY;
+  const isNew = target === NEW_CATEGORY;
+  const currentCap = isPetty ? c.pettyCashCap : cat?.monthlyCap ?? 0;
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    const amt = parseUsdc(cap);
+    const name = isPetty ? "" : isNew ? newName.trim() : cat?.name ?? "";
+    if (!isPetty && !name) return fail("budget", "Escribe el nombre de la nueva categoría.");
+    if (isNew && data.categories.some((x) => x.name === name)) return fail("budget", "Esa categoría ya existe: elígela en la lista.");
+    if (!(amt >= 0) || (isNew && amt === 0)) return fail("budget", "Escribe un tope mensual válido, por ejemplo 450.00");
+    if (!isNew && amt === currentCap) return fail("budget", "El nuevo tope es igual al actual.");
+    const d = Number(days);
+    if (!(d >= 1 && d <= 60)) return fail("budget", "La votación debe durar entre 1 y 60 días.");
+    const label = isPetty ? "Caja chica" : name;
+    const ok = await run(
+      "budget",
+      () =>
+        createBudgetProposal(ctx, {
+          categoryName: name, isPettyCash: isPetty, newCap: amt,
+          deadline: Math.floor(Date.now() / 1000) + Math.round(d * 24 * 3600),
+        }, mockSigner),
+      `Propuesta creada: ${label} → ${formatUsdc(amt)}/mes. Los vecinos ya pueden votar.`,
+    );
+    if (ok) {
+      setCap("");
+      setNewName("");
+    }
+  }
+
+  return (
+    <FormCard title="Presupuesto mensual" subtitle="Los topes solo cambian con el voto de los vecinos">
+      <ul className="divide-y divide-slate-100 text-sm">
+        {data.categories.map((x) => (
+          <li key={x.address} className="flex justify-between py-2">
+            <button type="button" className="text-left text-slate-800 hover:text-teal-700" onClick={() => setTarget(x.address)}>
+              {x.name}
+            </button>
+            <span className="tabular-nums text-slate-600">{formatUsdc(x.monthlyCap)}/mes</span>
+          </li>
+        ))}
+        <li className="flex justify-between py-2">
+          <button type="button" className="text-left text-slate-800 hover:text-teal-700" onClick={() => setTarget(PETTY)}>
+            Caja chica
+          </button>
+          <span className="tabular-nums text-slate-600">{formatUsdc(c.pettyCashCap)}/mes</span>
+        </li>
+      </ul>
+
+      {pending.length > 0 && (
+        <div className="space-y-3">
+          {pending.map((p) => {
+            const approved = isProposalApproved(p, c.unitCount, c.quorumBps, now);
+            return (
+              <BudgetProposalCard key={p.address} proposal={p} unitCount={c.unitCount} quorumBps={c.quorumBps} now={now}>
+                <Button
+                  disabled={!approved || !!busy}
+                  onClick={() => run(`apply-${p.address}`, () => executeBudgetProposal(ctx, p.address, mockSigner), `Nuevo tope aplicado: ${budgetProposalTitle(p)} ${formatUsdc(p.newCap)}/mes`)}
+                >
+                  {busy === `apply-${p.address}` && <Spinner />} {approved ? "Aplicar" : "Aún no aprobada"}
+                </Button>
+              </BudgetProposalCard>
+            );
+          })}
+          {pending.map((p) => <InlineError key={p.address} msg={errors[`apply-${p.address}`]} />)}
+        </div>
+      )}
+
+      <form onSubmit={submit} className="space-y-3 border-t border-slate-100 pt-4" noValidate>
+        <p className="text-sm font-semibold text-slate-800">Proponer cambio de presupuesto</p>
+        <Field label="Qué cambiar">
+          <select className={inputClass} value={target} onChange={(e) => setTarget(e.target.value)}>
+            <optgroup label="Categorías">
+              {data.categories.map((x) => (
+                <option key={x.address} value={x.address}>{x.name}</option>
+              ))}
+            </optgroup>
+            <option value={PETTY}>Caja chica</option>
+            <option value={NEW_CATEGORY}>+ Nueva categoría</option>
+          </select>
+        </Field>
+        {isNew ? (
+          <Field label="Nombre de la nueva categoría">
+            <input className={inputClass} maxLength={32} value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Jardinería" />
+          </Field>
+        ) : (
+          <p className="text-xs text-slate-600 -mt-1">
+            Tope actual: <b className="text-slate-900">{formatUsdc(currentCap)}</b>/mes
+          </p>
+        )}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <Field label="Nuevo tope mensual (USDC)">
+            <input className={inputClass} inputMode="decimal" value={cap} onChange={(e) => setCap(e.target.value)} placeholder="450.00" />
+          </Field>
+          <Field label="Duración de la votación (días)">
+            <input className={inputClass} inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} placeholder="7" />
+          </Field>
+        </div>
+        <InlineError msg={errors.budget} />
+        <Button type="submit" variant="secondary" className="w-full" disabled={busy === "budget"}>
+          {busy === "budget" && <Spinner />} Proponer a los vecinos
+        </Button>
+      </form>
     </FormCard>
   );
 }

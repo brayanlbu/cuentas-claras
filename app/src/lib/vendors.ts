@@ -3,6 +3,7 @@
  * On-chain names come from demo-devnet.json, written by scripts/seed.ts.
  */
 import demo from "./demo-devnet.json";
+import { USE_MOCK } from "./config";
 import { mockKey } from "./mockKeys";
 
 const MOCK_LABELS: Record<string, string> = {
@@ -14,7 +15,7 @@ const MOCK_LABELS: Record<string, string> = {
   [mockKey(106)]: "Bombas Maracaibo C.A.",
 };
 
-export const VENDOR_LABELS: Record<string, string> = {
-  ...MOCK_LABELS,
-  ...(demo.vendors as Record<string, string>),
-};
+/** Mock mode uses the fake vendor keys; chain mode uses the vendors created by the seed. */
+export const VENDOR_LABELS: Record<string, string> = USE_MOCK
+  ? MOCK_LABELS
+  : (demo.vendors as Record<string, string>);

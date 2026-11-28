@@ -4,7 +4,7 @@
  */
 import { periodMonth, usdc, computeFee } from "./format";
 import { mockKey } from "./mockKeys";
-import type { BudgetCategory, Community, Expense, Proposal, Unit } from "./types";
+import type { BudgetCategory, BudgetProposal, Community, Expense, Proposal, Unit } from "./types";
 
 export const MOCK_ADMIN = mockKey(1);
 
@@ -26,7 +26,8 @@ export interface MockState {
   categories: BudgetCategory[];
   expenses: Expense[];
   proposals: Proposal[];
-  /** proposalAddress -> unitAddress -> approve */
+  budgetProposals: BudgetProposal[];
+  /** proposalAddress (payment or budget proposal) -> unitAddress -> approve */
   votes: Record<string, Record<string, boolean>>;
 }
 
@@ -78,6 +79,13 @@ export function buildMockState(): MockState {
     deadline: Math.floor(Date.now() / 1000) + 7 * 24 * 3600, executed: false,
   };
 
+  // Budget change voted by residents (shares proposal_count with payment proposals).
+  const budgetProposal: BudgetProposal = {
+    address: mockKey(43), index: 1, categoryName: "Vigilancia", isPettyCash: false,
+    newCap: usdc(450), oldCap: usdc(400), yesVotes: 1, noVotes: 0,
+    deadline: Math.floor(Date.now() / 1000) + 5 * 24 * 3600, executed: false,
+  };
+
   const community: Community = {
     address: communityAddr,
     admin: MOCK_ADMIN,
@@ -92,7 +100,7 @@ export function buildMockState(): MockState {
     currentPeriod: CURRENT,
     unitCount: units.length,
     categoryCount: categories.length,
-    proposalCount: 1,
+    proposalCount: 2,
     expenseCount: expenses.length,
     monthlyBudget: categories.reduce((s, c) => s + c.monthlyCap, 0),
     totalAliquotBps: aliquots.reduce((s, a) => s + a, 0),
@@ -118,6 +126,10 @@ export function buildMockState(): MockState {
     categories,
     expenses,
     proposals: [openProposal],
-    votes: { [openProposal.address]: { [units[0].address]: true, [units[1].address]: true } },
+    budgetProposals: [budgetProposal],
+    votes: {
+      [openProposal.address]: { [units[0].address]: true, [units[1].address]: true },
+      [budgetProposal.address]: { [units[0].address]: true },
+    },
   };
 }

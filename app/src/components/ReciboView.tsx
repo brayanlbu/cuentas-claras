@@ -7,7 +7,7 @@ import {
 } from "@/lib/format";
 import { CURRENCY_LABEL, USE_MOCK } from "@/lib/config";
 import type { CommunitySnapshot, Expense } from "@/lib/types";
-import ProposalCard from "./ProposalCard";
+import ProposalCard, { BudgetProposalCard } from "./ProposalCard";
 import { Badge, Card, EmptyState, ProgressBar, SectionTitle, Skeleton } from "./ui";
 
 export default function ReciboView() {
@@ -202,6 +202,9 @@ function GastosPorCategoria({ data }: { data: CommunitySnapshot }) {
           );
         })}
       </ul>
+      <p className="mt-4 flex items-center gap-1.5 rounded-lg bg-teal-50 px-3 py-2 text-xs text-teal-900">
+        <span aria-hidden>🗳️</span> Los topes solo cambian con el voto de los vecinos.
+      </p>
     </Card>
   );
 }
@@ -256,8 +259,10 @@ function DetalleGastos({ data }: { data: CommunitySnapshot }) {
 }
 
 function Propuestas({ data, now }: { data: CommunitySnapshot; now: number }) {
+  const c = data.community;
   const open = data.proposals.filter((p) => !p.executed);
   const executed = data.proposals.filter((p) => p.executed);
+  const budget = [...data.budgetProposals.filter((p) => !p.executed), ...data.budgetProposals.filter((p) => p.executed)];
   return (
     <Card className="p-4 sm:p-5">
       <SectionTitle title="Propuestas" subtitle="Gastos extraordinarios votados por los vecinos" />
@@ -266,8 +271,18 @@ function Propuestas({ data, now }: { data: CommunitySnapshot; now: number }) {
       ) : (
         <div className="space-y-3">
           {[...open, ...executed].map((p) => (
-            <ProposalCard key={p.address} proposal={p} unitCount={data.community.unitCount} now={now} />
+            <ProposalCard key={p.address} proposal={p} unitCount={c.unitCount} now={now} />
           ))}
+        </div>
+      )}
+      {budget.length > 0 && (
+        <div className="mt-6 border-t border-slate-100 pt-5">
+          <SectionTitle title="Cambios de presupuesto" subtitle="Subir, bajar o crear un tope mensual requiere el voto de los vecinos" />
+          <div className="space-y-3">
+            {budget.map((p) => (
+              <BudgetProposalCard key={p.address} proposal={p} unitCount={c.unitCount} quorumBps={c.quorumBps} now={now} />
+            ))}
+          </div>
         </div>
       )}
     </Card>
