@@ -6,6 +6,8 @@ Cuentas claras para tu condominio: cada cuota y cada gasto on-chain, aprobado po
 
 `Solana devnet` · `Anchor 1.2.2` · `Next.js` · `USDC (devnet)` · `14 instructions` · `26 passing tests` · `Open source (MIT)`
 
+**▶ Live demo:** https://cuentas-claras-xi-mocha.vercel.app · **Program (devnet):** [`HEv5VLoD82FP3GDVFaK8cfVMCSA6KNBbCTa1VBSxQ4ym`](https://explorer.solana.com/address/HEv5VLoD82FP3GDVFaK8cfVMCSA6KNBbCTa1VBSxQ4ym?cluster=devnet)
+
 ---
 
 ## The problem
@@ -150,31 +152,31 @@ The frontend maps each one to a friendly Spanish message, e.g. *"Este gasto supe
 
 ## Screenshots
 
-> Development screenshots; they will be refreshed with live devnet data.
+Live site reading the devnet program ([cuentas-claras-xi-mocha.vercel.app](https://cuentas-claras-xi-mocha.vercel.app)):
 
-| Recibo del mes (mobile) | Vecino (mobile) |
+| Recibo del mes (mobile) | Budget change vote |
 |---|---|
-| ![Recibo del mes, mobile](app/screenshots-dev/recibo-mobile.png) | ![Vecino view, mobile](app/screenshots-dev/vecino-mobile.png) |
+| ![Recibo del mes, mobile](docs/screenshots/recibo-mobile.png) | ![Budget proposal card](docs/screenshots/recibo-budget.png) |
 
-**Recibo del mes (desktop)**
+**Recibo del mes (desktop, live devnet data)**
 
-![Recibo del mes, desktop](app/screenshots-dev/recibo-desktop.png)
+![Recibo del mes, desktop](docs/screenshots/recibo-desktop.png)
 
-**Administración (desktop)**
-
-![Admin view, desktop](app/screenshots-dev/admin-desktop.png)
+| Vecino (mobile, demo mode) | Administración (desktop, demo mode, program rejection in Spanish) |
+|---|---|
+| ![Vecino view, mobile](docs/screenshots/vecino-mobile.png) | ![Admin view, desktop](docs/screenshots/admin-desktop.png) |
 
 ### The three views
 
-- **"Recibo del mes"** (`/`, public, no wallet needed): building name, month selector, operating and reserve balances, *Ingresos* (each unit *Pagado* / *Pendiente*), *Gastos por categoría* (spent vs cap bars, including petty cash), *Detalle de gastos* (type badge *Presupuesto* / *Caja chica* / *Extraordinario*, vendor, amount, "Ver factura", "Ver en Solana Explorer"), and *Propuestas* with vote counts.
+- **"Recibo del mes"** (`/`, public, no wallet needed): building name, month selector, operating and reserve balances, *Ingresos* (each unit *Pagado* / *Pendiente*), *Gastos por categoría* (spent vs cap bars, including petty cash), *Detalle de gastos* (type badge *Presupuesto* / *Caja chica* / *Extraordinario*, vendor, amount, "Ver factura", "Ver en Solana Explorer"), *Propuestas* with vote counts, and *Cambios de presupuesto* (cap changes awaiting the residents' vote).
 - **"Vecino"** (`/vecino`, wallet connected): my unit and aliquot, this month's fee with base + reserve breakdown, **"Pagar cuota"**, open proposals with **Aprobar / Rechazar** and the vendor's quote, my payment history.
-- **"Administración"** (`/admin`, admin wallet only): add units, set budget categories, register a budget or petty-cash expense, create and execute proposals, close the month.
+- **"Administración"** (`/admin`, admin wallet only): add units, propose budget changes (residents vote them), apply approved changes, register a budget or petty-cash expense, create and execute proposals, close the month.
 
 ---
 
 ## Live demo
 
-**Live demo:** _coming soon (Vercel)_
+**Live demo:** [cuentas-claras-xi-mocha.vercel.app](https://cuentas-claras-xi-mocha.vercel.app). Opens read-only, no wallet needed. Connect Phantom on **devnet** for the *Vecino* and *Administración* views.
 
 **Demo video:** _coming soon_
 

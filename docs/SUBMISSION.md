@@ -48,7 +48,7 @@ Solana (devnet) · Anchor 1.2.2 (Rust) · SPL Token (mock USDC, 6 decimals) · N
 
 **Links**
 - Repo: https://github.com/brayanlbu/cuentas-claras
-- Live demo: TODO (Vercel URL)
+- Live demo: https://cuentas-claras-xi-mocha.vercel.app
 - Demo video: TODO (YouTube / Loom URL)
 
 ---

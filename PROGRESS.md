@@ -30,10 +30,10 @@ Resume here after any interruption. Times are Caracas (UTC-4).
 ## Phase 3 — Admin + polish (Sat 10:30–15:00)
 - [x] Administración (`/admin`) — wired, needs Phantom test (import dev wallet)
 - [ ] Friendly Spanish errors, Explorer links
-- [ ] Deployed on Vercel
+- [x] Deployed on Vercel: https://cuentas-claras-xi-mocha.vercel.app (root dir `app`, auto-deploys from main)
 
 ## Phase 4 — Ship (Sat 15:00–20:00)
-- [x] README draft + docs/SUBMISSION.md (screenshots/URL pending)
+- [x] README + docs/SUBMISSION.md with live URL and live screenshots
 - [ ] Demo video
 
 ## Submit (Sat 21:00–22:00) — hard deadline Sun 03:00 Caracas
