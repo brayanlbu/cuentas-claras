@@ -18,20 +18,20 @@ Resume here after any interruption. Times are Caracas (UTC-4).
 - [x] Tests passing (21) — see "Running tests" below
 - [x] Redeployed to devnet (381 KB) + IDL upgraded
 - [x] `scripts/seed.ts` runs on localnet (idempotent)
-- [ ] Seed run on devnet (waiting for Brayan's Phantom address for Apto 3B)
+- [x] Seed run on devnet — community `GsUSMpP12y8M83fC3irAPN8hQ96Pf6PDFk72DLdC3eVY`, Apto 3B owned by Brayan's Phantom `EZWe…Ro9`
 
 ## Phase 2 — Frontend core (Sat 07:00–10:00)
-- [ ] Program ID matches in Anchor.toml, lib.rs, frontend config
-- [ ] Recibo del mes (`/`)
-- [ ] Vecino (`/vecino`)
+- [x] Program ID matches in Anchor.toml, lib.rs, frontend config
+- [x] Recibo del mes (`/`) — reads devnet
+- [x] Vecino (`/vecino`) — wired, needs Phantom test by Brayan
 
 ## Phase 3 — Admin + polish (Sat 10:30–15:00)
-- [ ] Administración (`/admin`)
+- [x] Administración (`/admin`) — wired, needs Phantom test (import dev wallet)
 - [ ] Friendly Spanish errors, Explorer links
 - [ ] Deployed on Vercel
 
 ## Phase 4 — Ship (Sat 15:00–20:00)
-- [ ] README + screenshots
+- [x] README draft + docs/SUBMISSION.md (screenshots/URL pending)
 - [ ] Demo video
 
 ## Submit (Sat 21:00–22:00) — hard deadline Sun 03:00 Caracas
@@ -63,3 +63,6 @@ On a normal machine: `anchor test --provider.cluster localnet --validator legacy
 - Vaults are token accounts at PDAs `["operating"|"reserve", community]`, authority = community PDA.
 - Double vote → `AlreadyVoted` (vote record uses init_if_needed + check).
 - Seed deposits an initial $1,200 reserve fund directly into the reserve vault.
+
+- Websockets (wss://) are blocked by the proxy here: seed.ts confirms txs by polling. Browsers are unaffected.
+- Frontend defaults to devnet chain mode (no env vars needed on Vercel). NEXT_PUBLIC_USE_MOCK=true = demo data.

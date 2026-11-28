@@ -1,0 +1,24 @@
+{
+  "cluster": "devnet",
+  "programId": "HEv5VLoD82FP3GDVFaK8cfVMCSA6KNBbCTa1VBSxQ4ym",
+  "community": "GsUSMpP12y8M83fC3irAPN8hQ96Pf6PDFk72DLdC3eVY",
+  "admin": "E6zFBYhF6HYS8PYaY9C4Q2fcrZLsvdYhtokzsBw1aPpN",
+  "mint": "H9MeMzpbHcY2S3jV17k6M6tePZPbkDuYsqUUQQbuDmww",
+  "operatingVault": "3sqB49gSWRo8woEiGxSG3KnRRgi15q3Y2NVhQTQCucRU",
+  "reserveVault": "HieHW2oqHNNuU1AocWv9ncZkLxu56V6zycsxUw7PiqPa",
+  "vendors": {
+    "J2HxEe2QAUjK8pkBPvw2tHK6zFoqUaqMH7GcWCEXZwZ8": "Seguridad Zuliana C.A.",
+    "5eDHV3bJMuHNbovWGbgVhrrQgeMhpENcxUfyzUHf4nVx": "Limpiezas del Lago",
+    "BSLJKGYzGRNcWMytqLqsCNaeeFJEgHDCDucdve5dnWPY": "Corpoelec",
+    "6pb8hX193LpnsH17JoiKNKu8134jCUyoo2WriYhfY3ze": "Ferretería La Limpia",
+    "74tj4p9AtNRV4DHgeTH8CgKS4Uh5W18PgsKAPWeYmBDG": "Bombas Maracaibo C.A."
+  },
+  "residents": {
+    "Apto 1A": "36UDHWH56m3m1VphoKEv3xBfc4YLXBhW2sPxjNTy61r5",
+    "Apto 1B": "2C9c9XYt3K4wv9ahR994oxvMWNArvH3x2XnGT4AQwfoQ",
+    "Apto 2A": "FSRTWvCjxeng9Rtoro4hLBtP6Dce8N5BUmeXBQr592LL",
+    "Apto 2B": "EHUo347AhFydNt8caZYYAghrcidUwxm9GQuqqmqwEiTQ",
+    "Apto 3A": "AKSJ8Mb5RNLggsBe3BXabSHvfA8HGsM41G3NsQJjnpf7",
+    "Apto 3B": "EZWe2NiWe33cTDPtpHtvsk6Q4vfAqM1L4iKoPDNKRo9"
+  }
+}

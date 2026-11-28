@@ -5,13 +5,14 @@ export const RPC_URL =
 
 export const CLUSTER = "devnet";
 
-/** When true (default), data.ts serves in-memory mock data instead of reading the chain. */
-export const USE_MOCK = process.env.NEXT_PUBLIC_USE_MOCK !== "false";
+/** Set NEXT_PUBLIC_USE_MOCK=true to serve in-memory demo data instead of reading the chain. */
+export const USE_MOCK = process.env.NEXT_PUBLIC_USE_MOCK === "true";
 
-// TODO(chain): set these after deploying the program and running scripts/seed.ts.
+// Defaults point at the devnet demo building created by scripts/seed.ts.
 export const PROGRAM_ID =
   process.env.NEXT_PUBLIC_PROGRAM_ID || "HEv5VLoD82FP3GDVFaK8cfVMCSA6KNBbCTa1VBSxQ4ym";
-export const COMMUNITY_ADDRESS = process.env.NEXT_PUBLIC_COMMUNITY_ADDRESS || "";
+export const COMMUNITY_ADDRESS =
+  process.env.NEXT_PUBLIC_COMMUNITY_ADDRESS || "GsUSMpP12y8M83fC3irAPN8hQ96Pf6PDFk72DLdC3eVY";
 
 export const USDC_DECIMALS = 6;
 export const CURRENCY_LABEL = "USDC (devnet)";

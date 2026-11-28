@@ -85,8 +85,29 @@ function loadOrCreateKeypair(name: string): Keypair {
 
 const slug = (s: string) => s.toLowerCase().replace(/\s+/g, "-");
 
+/**
+ * Confirms transactions by polling getSignatureStatuses instead of a websocket
+ * subscription (some networks/proxies block wss://). Covers Anchor and spl-token.
+ */
+function usePollingConfirmation(conn: Connection) {
+  (conn as any).confirmTransaction = async (strategy: any) => {
+    const signature: string = typeof strategy === "string" ? strategy : strategy.signature;
+    for (let i = 0; i < 90; i++) {
+      const { value } = await conn.getSignatureStatuses([signature]);
+      const st = value[0];
+      if (st?.err) throw new Error(`Transaction ${signature} failed: ${JSON.stringify(st.err)}`);
+      if (st && (st.confirmationStatus === "confirmed" || st.confirmationStatus === "finalized")) {
+        return { context: { slot: st.slot }, value: { err: null } };
+      }
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    throw new Error(`Transaction ${signature} not confirmed after 90s`);
+  };
+}
+
 async function main() {
   const provider = anchor.AnchorProvider.env();
+  usePollingConfirmation(provider.connection);
   anchor.setProvider(provider);
   const program = new Program<CuentasClaras>(idl as CuentasClaras, provider);
   const conn: Connection = provider.connection;
