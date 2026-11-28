@@ -20,13 +20,24 @@ pub struct SetBudgetCategory<'info> {
     pub system_program: Program<'info, System>,
 }
 
-/// Creates the category, or updates its cap. Keeps `community.monthly_budget`
-/// equal to the sum of all category caps, so `pay_fee` needs no extra accounts.
+/// Setup phase only (before any unit exists): creates the category or updates
+/// its cap. Afterwards budget changes go through `create_budget_proposal`.
 pub fn handler(ctx: Context<SetBudgetCategory>, name: String, monthly_cap: u64) -> Result<()> {
     validate_text(&name, MAX_NAME_LEN, false)?;
-    let c = &mut ctx.accounts.community;
-    let cat = &mut ctx.accounts.category;
+    require!(ctx.accounts.community.unit_count == 0, CuentasError::BudgetChangeRequiresVote);
+    let bump = ctx.bumps.category;
+    apply_category_cap(&mut ctx.accounts.community, &mut ctx.accounts.category, name, monthly_cap, bump)
+}
 
+/// Creates or updates a category cap, keeping `community.monthly_budget` equal
+/// to the sum of all category caps (so `pay_fee` needs no extra accounts).
+pub fn apply_category_cap(
+    c: &mut Account<Community>,
+    cat: &mut Account<BudgetCategory>,
+    name: String,
+    monthly_cap: u64,
+    bump: u8,
+) -> Result<()> {
     let is_new = cat.community == Pubkey::default();
     let old_cap = if is_new { 0 } else { cat.monthly_cap };
     c.monthly_budget = c
@@ -40,7 +51,7 @@ pub fn handler(ctx: Context<SetBudgetCategory>, name: String, monthly_cap: u64) 
         cat.name = name;
         cat.spent_this_period = 0;
         cat.period = c.current_period;
-        cat.bump = ctx.bumps.category;
+        cat.bump = bump;
         c.category_count = c.category_count.checked_add(1).ok_or(CuentasError::MathOverflow)?;
     }
     cat.monthly_cap = monthly_cap;

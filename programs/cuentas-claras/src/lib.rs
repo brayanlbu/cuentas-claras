@@ -85,4 +85,28 @@ pub mod cuentas_claras {
     pub fn advance_period(ctx: Context<AdvancePeriod>) -> Result<()> {
         instructions::advance_period::handler(ctx)
     }
+
+    /// Budget changes after setup must be voted: set a category cap
+    /// (creating it if new) or, with `is_petty_cash`, the petty cash cap.
+    pub fn create_budget_proposal(
+        ctx: Context<CreateBudgetProposal>,
+        category_name: String,
+        is_petty_cash: bool,
+        new_cap: u64,
+        deadline: i64,
+    ) -> Result<()> {
+        instructions::budget_proposal::create_handler(ctx, category_name, is_petty_cash, new_cap, deadline)
+    }
+
+    pub fn vote_budget(ctx: Context<VoteBudget>, approve: bool) -> Result<()> {
+        instructions::budget_proposal::vote_handler(ctx, approve)
+    }
+
+    pub fn execute_budget_proposal(ctx: Context<ExecuteBudgetProposal>) -> Result<()> {
+        instructions::budget_proposal::execute_handler(ctx)
+    }
+
+    pub fn execute_petty_cash_proposal(ctx: Context<ExecutePettyCashProposal>) -> Result<()> {
+        instructions::budget_proposal::execute_petty_cash_handler(ctx)
+    }
 }

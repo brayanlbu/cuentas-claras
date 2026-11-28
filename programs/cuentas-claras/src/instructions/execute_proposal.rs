@@ -38,15 +38,19 @@ pub struct ExecuteProposal<'info> {
 /// Approved if (a) an absolute majority of units voted yes, or
 /// (b) the deadline passed, quorum was reached and yes > no.
 pub fn is_approved(c: &Community, p: &Proposal, now: i64) -> Result<bool> {
-    let yes = p.yes_votes as u64;
-    let no = p.no_votes as u64;
+    votes_approve(c, p.yes_votes, p.no_votes, p.deadline, now)
+}
+
+pub fn votes_approve(c: &Community, yes_votes: u16, no_votes: u16, deadline: i64, now: i64) -> Result<bool> {
+    let yes = yes_votes as u64;
+    let no = no_votes as u64;
     let units = c.unit_count as u64;
     if yes * 2 > units {
         return Ok(true);
     }
     // ceil(units * quorum_bps / 10000)
     let quorum = (units * c.quorum_bps as u64).div_ceil(BPS_DENOMINATOR);
-    Ok(now > p.deadline && yes + no >= quorum && yes > no)
+    Ok(now > deadline && yes + no >= quorum && yes > no)
 }
 
 pub fn handler(ctx: Context<ExecuteProposal>) -> Result<()> {

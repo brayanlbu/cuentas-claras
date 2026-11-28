@@ -114,7 +114,30 @@ pub struct Proposal {
     pub index: u32,
 }
 
-/// One per (proposal, unit). PDA: ["vote", proposal, unit].
+/// A change to the budget rules voted by residents: set a category's monthly cap
+/// (creating the category if needed) or change the petty cash cap.
+/// PDA: ["budget_proposal", community, index_le]. Shares `community.proposal_count`
+/// with payment proposals, so indexes are unique across both kinds.
+#[account]
+#[derive(InitSpace)]
+pub struct BudgetProposal {
+    pub community: Pubkey,
+    /// Category to create/update. Ignored when `is_petty_cash` is true.
+    #[max_len(32)]
+    pub category_name: String,
+    pub is_petty_cash: bool,
+    pub new_cap: u64,
+    /// Cap at proposal time (0 for a new category), shown to voters.
+    pub old_cap: u64,
+    pub yes_votes: u16,
+    pub no_votes: u16,
+    pub deadline: i64,
+    pub executed: bool,
+    pub index: u32,
+}
+
+/// One per (proposal, unit). PDA: ["vote", proposal, unit]. Works for both
+/// payment proposals and budget proposals.
 #[account]
 #[derive(InitSpace)]
 pub struct VoteRecord {

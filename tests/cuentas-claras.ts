@@ -169,6 +169,42 @@ describe("cuentas-claras", () => {
     return proposal;
   };
 
+  const nextBudgetProposal = async () => {
+    const c = await program.account.community.fetch(community);
+    return pda(Buffer.from("budget_proposal"), community.toBuffer(), u32le(c.proposalCount));
+  };
+  const categoryPda = (n: string) => pda(Buffer.from("category"), community.toBuffer(), Buffer.from(n));
+  const createBudgetProposal = async (name: string, isPettyCash: boolean, cap: number) => {
+    const budgetProposal = await nextBudgetProposal();
+    await program.methods
+      .createBudgetProposal(name, isPettyCash, usdc(cap), new BN(Math.floor(Date.now() / 1000) + 3600))
+      .accountsPartial({ admin: admin.publicKey, community, category: categoryPda(name), budgetProposal })
+      .rpc();
+    return budgetProposal;
+  };
+  const voteBudget = async (budgetProposal: PublicKey, i: number, approve: boolean) =>
+    program.methods
+      .voteBudget(approve)
+      .accountsPartial({
+        owner: residents[i].publicKey,
+        community,
+        unit: units[i],
+        budgetProposal,
+        voteRecord: pda(Buffer.from("vote"), budgetProposal.toBuffer(), units[i].toBuffer()),
+      })
+      .signers([residents[i]])
+      .rpc();
+  const executeBudget = async (budgetProposal: PublicKey, name: string) =>
+    program.methods
+      .executeBudgetProposal()
+      .accountsPartial({ executor: admin.publicKey, community, budgetProposal, category: categoryPda(name) })
+      .rpc();
+  const executePetty = async (budgetProposal: PublicKey) =>
+    program.methods
+      .executePettyCashProposal()
+      .accountsPartial({ executor: admin.publicKey, community, budgetProposal })
+      .rpc();
+
   before(async () => {
     // Fund resident and outsider wallets with SOL for fees and rent.
     const tx = new Transaction();
@@ -275,6 +311,19 @@ describe("cuentas-claras", () => {
             .signers([outsider])
             .rpc(),
         "Unauthorized"
+      );
+    });
+  });
+
+  describe("budget governance", () => {
+    it("after setup, the admin cannot change the budget directly", async () => {
+      await expectError(
+        () =>
+          program.methods
+            .setBudgetCategory("Vigilancia", usdc(10_000))
+            .accountsPartial({ admin: admin.publicKey, community, category: vigilancia })
+            .rpc(),
+        "BudgetChangeRequiresVote"
       );
     });
   });
@@ -423,6 +472,58 @@ describe("cuentas-claras", () => {
       await expectError(() => vote(rejected, 2, true), "VotingClosed");
       // Quorum reached (2 of 3 >= 50%) but yes is not greater than no.
       await expectError(() => execute(rejected, operatingVault), "ProposalNotApproved");
+    });
+  });
+
+  describe("budget proposals (residents vote on budget changes)", () => {
+    it("raises a category cap only after a majority approves", async () => {
+      const before = await program.account.community.fetch(community);
+      const bp = await createBudgetProposal("Limpieza", false, 300);
+      const stored = await program.account.budgetProposal.fetch(bp);
+      expect(stored.oldCap.toNumber()).to.equal(200 * USDC);
+
+      await voteBudget(bp, 0, true);
+      await expectError(() => voteBudget(bp, 0, true), "AlreadyVoted");
+      await expectError(() => executeBudget(bp, "Limpieza"), "ProposalNotApproved");
+
+      await voteBudget(bp, 1, true);
+      await executeBudget(bp, "Limpieza");
+      const cat = await program.account.budgetCategory.fetch(limpieza);
+      expect(cat.monthlyCap.toNumber()).to.equal(300 * USDC);
+      const after = await program.account.community.fetch(community);
+      expect(after.monthlyBudget.toNumber()).to.equal(before.monthlyBudget.toNumber() + 100 * USDC);
+      await expectError(() => executeBudget(bp, "Limpieza"), "ProposalAlreadyExecuted");
+    });
+
+    it("creates a new category through a vote", async () => {
+      const bp = await createBudgetProposal("Jardinería", false, 80);
+      await voteBudget(bp, 0, true);
+      await voteBudget(bp, 2, true);
+      await executeBudget(bp, "Jardinería");
+      const cat = await program.account.budgetCategory.fetch(categoryPda("Jardinería"));
+      expect(cat.monthlyCap.toNumber()).to.equal(80 * USDC);
+      const c = await program.account.community.fetch(community);
+      expect(c.categoryCount).to.equal(3);
+    });
+
+    it("changes the petty cash cap through a vote", async () => {
+      const bp = await createBudgetProposal("", true, 80);
+      await voteBudget(bp, 1, true);
+      await voteBudget(bp, 2, true);
+      // A petty cash proposal cannot be applied as a category change.
+      await expectError(() => executeBudget(bp, ""), "Unauthorized");
+      await executePetty(bp);
+      const c = await program.account.community.fetch(community);
+      expect(c.pettyCashCap.toNumber()).to.equal(80 * USDC);
+    });
+
+    it("a rejected budget change is never applied", async () => {
+      const bp = await createBudgetProposal("Vigilancia", false, 5_000);
+      await voteBudget(bp, 0, false);
+      await voteBudget(bp, 1, false);
+      await expectError(() => executeBudget(bp, "Vigilancia"), "ProposalNotApproved");
+      const cat = await program.account.budgetCategory.fetch(vigilancia);
+      expect(cat.monthlyCap.toNumber()).to.equal(400 * USDC);
     });
   });
 });

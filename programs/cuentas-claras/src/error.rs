@@ -36,4 +36,6 @@ pub enum CuentasError {
     InvalidVendor,
     #[msg("Arithmetic overflow")]
     MathOverflow,
+    #[msg("Once the building has units, budget changes must be approved by residents")]
+    BudgetChangeRequiresVote,
 }
